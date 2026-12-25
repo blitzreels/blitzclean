@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 
 @testable import BlitzClean
@@ -30,6 +31,31 @@ struct RefreshCadenceTests {
     #expect(
       RefreshCadence.interval(.processes, .init(visibility: .hidden, pressure: .normal)) == 60)
     #expect(RefreshCadence.interval(.system, .init(visibility: .hidden, pressure: .normal)) == 6)
+  }
+}
+
+struct BackgroundMotionTests {
+  private func settled(
+    _ visibility: RefreshCadence.Visibility, ongoingWork: Bool = false
+  ) -> Transaction {
+    var transaction = Transaction(animation: .default)
+    transaction.showsOngoingWork = ongoingWork
+    BackgroundMotion.settle(&transaction, visibility)
+    return transaction
+  }
+
+  @Test func readingsEaseOnlyInTheActiveApp() {
+    #expect(settled(.foreground).animation != nil)
+    #expect(!settled(.foreground).disablesAnimations)
+    for visibility in [RefreshCadence.Visibility.background, .hidden] {
+      #expect(settled(visibility).animation == nil)
+      #expect(settled(visibility).disablesAnimations)
+    }
+  }
+
+  @Test func progressLoopsKeepMovingInTheBackground() {
+    #expect(settled(.background, ongoingWork: true).animation != nil)
+    #expect(!settled(.background, ongoingWork: true).disablesAnimations)
   }
 }
 

@@ -53,7 +53,31 @@ struct DashboardWindowContent<Content: View>: View {
   var body: some View {
     Group {
       if open { content() } else { Color.clear }
-    }.background(DashboardWindowLifecycle(onChange: { open = $0 }))
+    }
+    .transaction { BackgroundMotion.settle(&$0, RefreshCadence.visibility) }
+    .background(DashboardWindowLifecycle(onChange: { open = $0 }))
+  }
+}
+
+/// Readings change every few seconds, and easing each gauge, meter and number to its new value redraws them
+/// at the display's refresh rate. Behind another app the dashboard shows new values at once instead.
+enum BackgroundMotion {
+  static func settle(_ transaction: inout Transaction, _ visibility: RefreshCadence.Visibility) {
+    guard visibility != .foreground, !transaction.showsOngoingWork else { return }
+    transaction.animation = nil
+    transaction.disablesAnimations = true
+  }
+}
+
+private struct OngoingWorkKey: TransactionKey {
+  static let defaultValue = false
+}
+
+extension Transaction {
+  /// Set by progress loops: one that starts in the background would otherwise sit still.
+  var showsOngoingWork: Bool {
+    get { self[OngoingWorkKey.self] }
+    set { self[OngoingWorkKey.self] = newValue }
   }
 }
 
