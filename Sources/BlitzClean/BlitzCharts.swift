@@ -19,34 +19,17 @@ struct BlitzRingGauge<Center: View>: View {
   let size: CGFloat
   let lineWidth: CGFloat
   @ViewBuilder let center: () -> Center
-  @State private var shown = 0.0
 
   var body: some View {
     let color = tone.meterColor
     ZStack {
       Circle().stroke(Color.white.opacity(0.07), lineWidth: lineWidth)
-      Circle().trim(from: 0, to: shown)
-        .stroke(
-          AngularGradient(
-            colors: [color.opacity(0.35), color], center: .center,
-            startAngle: .degrees(0), endAngle: .degrees(360 * max(shown, 0.01))),
-          style: StrokeStyle(lineWidth: lineWidth, lineCap: .round)
-        )
-        .rotationEffect(.degrees(-90))
-        .shadow(color: color.opacity(0.45), radius: 6)
+      BlitzRingArc(fraction: min(1, max(0, fraction)), color: color, lineWidth: lineWidth)
       center()
     }
     .frame(width: size, height: size)
-    .onAppear {
-      withAnimation(.spring(response: 0.9, dampingFraction: 0.85)) { shown = clamped }
-    }
-    .onChange(of: fraction) {
-      withAnimation(.spring(response: 0.6, dampingFraction: 0.9)) { shown = clamped }
-    }
     .accessibilityElement(children: .combine)
   }
-
-  private var clamped: Double { min(1, max(0, fraction)) }
 }
 
 /// A thin capsule meter: neutral track, tone-colored fill that eases to each new value.
@@ -56,21 +39,11 @@ struct BlitzMeter: View {
   let height: CGFloat
 
   var body: some View {
-    let color = tone.meterColor
-    GeometryReader { geometry in
-      ZStack(alignment: .leading) {
-        Capsule().fill(Color.white.opacity(0.07))
-        Capsule()
-          .fill(
-            LinearGradient(
-              colors: [color.opacity(0.55), color], startPoint: .leading, endPoint: .trailing)
-          )
-          .frame(width: max(height, geometry.size.width * min(1, max(0, fraction))))
-          .opacity(fraction > 0 ? 1 : 0)
-      }
+    ZStack {
+      Capsule().fill(Color.white.opacity(0.07))
+      BlitzMeterFill(fraction: min(1, max(0, fraction)), color: tone.meterColor)
     }
     .frame(height: height)
-    .animation(.spring(response: 0.5, dampingFraction: 0.9), value: fraction)
     .accessibilityHidden(true)
   }
 }
