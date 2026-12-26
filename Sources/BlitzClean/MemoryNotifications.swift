@@ -151,6 +151,20 @@ final class MemoryNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
   }
 
+  func sendCleaned(_ report: CleanReport) async {
+    guard isAppBundle, authorized, !report.outcome.removed.isEmpty else { return }
+    let content = UNMutableNotificationContent()
+    content.title = report.title
+    content.body = "The disk was low. " + report.detail
+    content.categoryIdentifier = "storage"
+    do {
+      try await UNUserNotificationCenter.current().add(
+        UNNotificationRequest(identifier: "disk-cleaned", content: content, trigger: nil))
+    } catch {
+      status = "Cleaning notification could not be scheduled: \(error.localizedDescription)"
+    }
+  }
+
   func sendDisk(_ assessment: DiskAssessment) async -> Bool {
     guard isAppBundle, authorized else { return false }
     let content = UNMutableNotificationContent()

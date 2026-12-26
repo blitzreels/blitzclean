@@ -301,7 +301,7 @@ struct BlitzTrayView: View {
   }
 
   private func open(_ page: CleanPage) {
-    if page == .storage { navigation.storagePage = .drive }
+    if page == .storage { navigation.storagePage = .clean }
     navigation.page = page
     openWindow.dashboard()
   }

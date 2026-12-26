@@ -98,8 +98,10 @@ struct QuickCleanView: View {
       ApplicationIcon(source: .file(item.path), size: 28, fallback: "folder")
       VStack(alignment: .leading, spacing: 3) {
         Text(item.displayName).font(BlitzType.rowTitle).lineLimit(1).truncationMode(.middle)
-        Text("\(item.rule.title) · unchanged for \(item.rule.kind.minimumAgeDays)+ days")
-          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
+        Text(
+          "\(item.rule.title) · unchanged for \(item.minimumAgeDays)+ \(item.minimumAgeDays == 1 ? "day" : "days")"
+        )
+        .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText)
       }.frame(maxWidth: .infinity, alignment: .leading).help(item.rule.recipe + "\n" + item.path)
       BlitzTrailingValue(value: ByteText.full(item.tree.bytes), detail: nil)
       Button("Show in Finder") { Finder.reveal(item.path) }.blitzButton(.quiet)

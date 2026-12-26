@@ -67,9 +67,9 @@ struct DependencyFileScanTests {
     try FileManager.default.createSymbolicLink(
       atPath: root.appendingPathComponent("alias").path,
       withDestinationPath: root.appendingPathComponent("app").path)
-    let paths = DependencyFileScan.discover([
+    let paths = DependencyFileScan.discoverProjectCaches([
       root.path, root.appendingPathComponent("app").path, root.path,
-    ])
+    ]).nodeModules
     #expect(
       Set(paths)
         == Set(
@@ -106,6 +106,55 @@ struct DependencyFileScanTests {
     }
     #expect(DependencyFileScan.measureAll([root.path, root.path]) == [root.path: measured])
     #expect(DependencyFileScan.measure(root.appendingPathComponent("missing").path) == nil)
+  }
+
+  @Test func buildOutputDiscoveryFindsModernBuildFoldersAndCargoTargets() throws {
+    let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    for path in [
+      "web/.next/cache",
+      "swift-pkg/.build/debug",
+      "swift-pkg/.build/inner/DerivedData",
+      "ios-app/build/DerivedData",
+      "rust-app/target/release",
+      "docs/target/html",
+      "node-app/node_modules/pkg/.next",
+    ] {
+      try FileManager.default.createDirectory(
+        at: root.appendingPathComponent(path), withIntermediateDirectories: true)
+    }
+    try Data("[package]\nname = \"rust-app\"\n".utf8).write(
+      to: root.appendingPathComponent("rust-app/Cargo.toml"))
+
+    let discovered = DependencyFileScan.discoverBuildOutputs([root.path])
+    let expected = Set(
+      [
+        "web/.next",
+        "swift-pkg/.build",
+        "ios-app/build/DerivedData",
+        "rust-app/target",
+      ].map { root.appendingPathComponent($0).standardizedFileURL.path })
+    #expect(Set(discovered) == expected)
+
+    let canonical = try #require(ReviewFile.canonicalPath(root.path))
+    let scanner = StorageBreakdownScanner(measure: { _ in .init(allocated: 8192, content: 4096) })
+    let result = scanner.scan(.init(projectRoot: canonical, onUpdate: { _ in }))
+    let buildItems = result.categories.flatMap(\.items).filter {
+      $0.cleanupKind == .generatedBuildCache
+    }
+    #expect(buildItems.count == 4)
+    #expect(buildItems.allSatisfy { $0.cleanupAvailability == .ready })
+    #expect(buildItems.contains { $0.name == "rust-app · target" })
+    #expect(buildItems.contains { $0.name == "ios-app · DerivedData" })
+
+    let rustTarget = try #require(
+      ProjectBuildResolver.resolve(canonical + "/rust-app/target"))
+    let blocked = NodeModulesSafety.evaluate(
+      .init(
+        context: rustTarget,
+        activeWorkingDirectories: [canonical + "/rust-app"],
+        fileManager: .default))
+    #expect(blocked == .blocked("Project is in use"))
   }
 }
 

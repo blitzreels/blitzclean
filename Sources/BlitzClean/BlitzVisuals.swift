@@ -18,7 +18,7 @@ struct BlitzIconTile: View {
 
   var body: some View {
     let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-    let base = tinted || tone == .good ? tone.color : Color.white
+    let base = tinted || tone == .good ? tone.color : BlitzUI.supportingText
     shape
       .fill(
         LinearGradient(
@@ -63,7 +63,7 @@ struct SegmentedBar: View {
         Spacer(minLength: 0)
       }
       .frame(maxWidth: .infinity, alignment: .leading)
-      .background(Color.white.opacity(0.07))
+      .background(BlitzUI.separator)
       .clipShape(RoundedRectangle(cornerRadius: height / 2, style: .continuous))
     }.frame(height: height)
   }
@@ -87,7 +87,7 @@ extension View {
     return background(BlitzUI.panelBackground, in: shape)
       .clipShape(shape)
       .overlay {
-        shape.strokeBorder(Color.white.opacity(0.07), lineWidth: 1).allowsHitTesting(false)
+        shape.strokeBorder(BlitzUI.panelStroke, lineWidth: 1).allowsHitTesting(false)
       }
   }
 

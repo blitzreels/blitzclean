@@ -50,14 +50,17 @@ enum RemovalGate {
     }
   }
 
-  static func remove(_ request: Request) throws {
+  @discardableResult static func remove(_ request: Request) throws -> URL? {
     try check(request)
     switch request.method {
     case .permanent:
       try FileManager.default.removeItem(atPath: request.path)
+      return nil
     case .trash:
+      var destination: NSURL?
       try FileManager.default.trashItem(
-        at: URL(fileURLWithPath: request.path), resultingItemURL: nil)
+        at: URL(fileURLWithPath: request.path), resultingItemURL: &destination)
+      return destination as URL?
     }
   }
 

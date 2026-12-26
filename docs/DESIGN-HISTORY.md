@@ -3,6 +3,15 @@
 Dated decisions, newest first. Later entries override earlier ones. The current rules are in
 [DESIGN.md](DESIGN.md); read this file only to learn why a rule exists.
 
+## December 26 one Clean page that deletes
+
+The user ran out of space every week and said the app never cleaned downloads, old videos, zips, large files or
+the external SSD. Amounts came from scans that were days old, personal files could only go to the Trash one by
+one, external drives had no delete at all, and AI agents' scratch folders in `/private/tmp` were not listed.
+Storage now opens on Clean: one list per drive, safe items selected, personal files selectable by age, and Delete
+that frees space at once. This replaces the old files and largest files sections and the rule that personal files
+only go to the Trash. Automatic cleaning below 30 GB is opt-in.
+
 ## November 18 drive analysis
 
 Selecting a capacity ring now answers what occupies that volume. Category bars open its largest files.
@@ -611,3 +620,14 @@ The user asked for a menu bar icon like BlitzRecorder's and for new versions to 
 menu bar now shows the color app icon instead of the monochrome mark, with one status dot (attention or
 update ready) replacing the warning triangle. Updates are checked at every launch as well as daily, as
 BlitzRecorder does.
+
+## 2026-12-26 · Active ports, node_modules and Mole tools
+
+The user asked to see active ports and remove them, to clean node_modules, and to run the latest Mole features.
+
+- Projects gained Active ports above Repositories. "Stop N…" first counted a Raycast helper, T3 Code's tunnel and
+  a running AI agent as servers. A process an app started directly now reads "Started by <app>", asks first and is
+  left out of the group.
+- node_modules has its own row in Clean instead of being merged into project build files, on external drives too.
+  Folders that cannot go are listed with the reason instead of being hidden.
+- Mole runs in Terminal because its lists are interactive and some steps need a password.

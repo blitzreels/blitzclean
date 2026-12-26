@@ -117,14 +117,14 @@ struct StorageGuidanceTests {
     try FileManager.default.createSymbolicLink(
       at: selected.appendingPathComponent("linked"),
       withDestinationURL: outside.deletingLastPathComponent())
-    let result = DependencyFileScan.discoverWithin(
+    let result = DependencyFileScan.discoverProjectCachesWithin(
       .init(root: selected.path, deadline: .now.addingTimeInterval(1), maximumEntries: 100))
-    #expect(result.paths.isEmpty)
+    #expect(result.nodeModules.isEmpty)
     #expect(result.complete)
-    let expired = DependencyFileScan.discoverWithin(
+    let expired = DependencyFileScan.discoverProjectCachesWithin(
       .init(root: root.path, deadline: .distantPast, maximumEntries: 100))
     #expect(!expired.complete)
-    #expect(expired.paths.isEmpty)
+    #expect(expired.nodeModules.isEmpty)
   }
 }
 

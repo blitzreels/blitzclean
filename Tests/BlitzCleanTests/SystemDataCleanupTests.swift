@@ -69,6 +69,46 @@ struct SystemDataCleanupTests {
     #expect(FileManager.default.fileExists(atPath: personal.path))
   }
 
+  @Test func standardCacheRulesIncludeModernDevCachesAndTightOwners() {
+    let rules = CacheRule.standard
+    let titles = Set(rules.map(\.title))
+    #expect(titles.contains("pnpm cache"))
+    #expect(titles.contains("uv cache"))
+    #expect(titles.contains("SwiftPM cache"))
+    #expect(titles.contains("Playwright browsers"))
+    #expect(titles.contains("Device debug symbols"))
+    #expect(titles.contains("Codex cache"))
+    let derived = rules.first { $0.title == "Xcode build data" }
+    #expect(derived?.owners == ["Xcode"])
+    let npm = rules.first { $0.title == "npm downloads" }
+    #expect(npm?.owners == ["npm", "pnpm"])
+  }
+
+  @Test func adaptiveCacheAgeLowersThresholdWhenDiskIsTight() throws {
+    #expect(NativeQuickCleanDriver.adaptiveCacheAgeDays(availableBytes: 10 * 1_000_000_000) == 1)
+    #expect(NativeQuickCleanDriver.adaptiveCacheAgeDays(availableBytes: 50 * 1_000_000_000) == 7)
+    #expect(NativeQuickCleanDriver.adaptiveCacheAgeDays(availableBytes: nil) == 7)
+
+    let root = try fixture()
+    defer { try? FileManager.default.removeItem(at: root) }
+    let twoDayOld = try file(.init(root: root, name: "cache-entry.bin", days: 2))
+    let fresh = try file(.init(root: root, name: "fresh-entry.bin", days: 0.1))
+    let rule = CacheRule(
+      title: "Test cache", path: root.path, recipe: "Rebuilds", owners: [], kind: .cache)
+
+    let normalScan = CacheCleaner.scan(.init(rules: [rule], date: .now))
+    #expect(normalScan.candidates.isEmpty)
+
+    let tightScan = CacheCleaner.scan(.init(rules: [rule], date: .now, cacheMinimumAgeDays: 1))
+    #expect(tightScan.candidates.map(\.path) == [twoDayOld.path])
+    #expect(tightScan.candidates.first?.minimumAgeDays == 1)
+
+    let win = try CacheCleaner.delete(try #require(tightScan.candidates.first))
+    #expect(!FileManager.default.fileExists(atPath: twoDayOld.path))
+    #expect(FileManager.default.fileExists(atPath: fresh.path))
+    #expect(win.bytes != nil)
+  }
+
   private struct FileInput {
     let root: URL
     let name: String

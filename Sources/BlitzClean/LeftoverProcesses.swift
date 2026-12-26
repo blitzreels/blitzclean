@@ -10,11 +10,7 @@ struct LeftoverProcess: Identifiable, Equatable, Sendable {
   let memoryBytes: UInt64?
   let cpuPercent: Double
   var processID: Int32 { identity.process.processID }
-  var startedAt: Date {
-    Date(
-      timeIntervalSince1970: Double(identity.process.startSeconds) + Double(
-        identity.process.startMicroseconds) / 1_000_000)
-  }
+  var startedAt: Date { identity.process.startedAt }
   var id: String {
     "\(processID)-\(identity.process.startSeconds)-\(identity.process.startMicroseconds)"
   }
@@ -92,11 +88,7 @@ enum LeftoverProcessFinder {
   static func find(_ input: Input) -> Result<[LeftoverProcess], CommandReadError> {
     let candidates = candidates(input)
     guard !candidates.isEmpty else { return .success([]) }
-    let newest =
-      candidates.map {
-        Double($0.identity.process.startSeconds)
-          + Double($0.identity.process.startMicroseconds) / 1_000_000
-      }.max() ?? 0
+    let newest = candidates.map(\.startedAt.timeIntervalSince1970).max() ?? 0
     return recentManagedJobs(newestStart: newest).map { jobs in
       candidates.filter { !jobs.processIDs.contains($0.processID) }
     }
@@ -137,19 +129,23 @@ enum LeftoverProcessFinder {
   private static let managedLock = NSLock()
 
   static func launchdJobs(_ output: String) -> Set<Int32>? {
+    launchdLabels(output).map { Set($0.keys) }
+  }
+
+  static func launchdLabels(_ output: String) -> [Int32: String]? {
     let lines = output.split(whereSeparator: \.isNewline)
     guard
       lines.first?.split(whereSeparator: \.isWhitespace).map(String.init) == [
         "PID", "Status", "Label",
       ]
     else { return nil }
-    var jobs: Set<Int32> = []
+    var jobs: [Int32: String] = [:]
     for line in lines.dropFirst() {
       let fields = line.split(separator: "\t", omittingEmptySubsequences: false)
       guard fields.count == 3, Int32(fields[1]) != nil, !fields[2].isEmpty else { return nil }
       if fields[0] == "-" { continue }
       guard let processID = Int32(fields[0]), processID > 1 else { return nil }
-      jobs.insert(processID)
+      jobs[processID] = String(fields[2])
     }
     return jobs
   }
@@ -208,7 +204,7 @@ enum LeftoverProcessFinder {
     return !input.apps.bundlePaths.contains(app)
   }
 
-  private static func enclosingApp(_ path: String) -> String? {
+  static func enclosingApp(_ path: String) -> String? {
     guard let range = path.range(of: ".app/") else { return nil }
     return URL(fileURLWithPath: String(path[..<range.lowerBound]) + ".app").standardizedFileURL
       .path

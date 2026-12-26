@@ -4,15 +4,15 @@ import Testing
 @testable import BlitzClean
 
 struct MacStorageVisibilityTests {
-  @Test func storageOpensOnTheDriveBreakdown() {
-    #expect(CleanStoragePage.allCases.first == .drive)
-    #expect(CleanStoragePage.restored(nil) == .drive)
+  @Test func storageOpensOnClean() {
+    #expect(CleanStoragePage.allCases.first == .clean)
+    #expect(CleanStoragePage.restored(nil) == .clean)
   }
 
   @Test func driveChartsUseOnlyKnownCapacity() {
     func used(_ capacity: (total: UInt64, free: UInt64)) -> UInt64? {
       StorageDrive(
-        path: "/Volumes/SSD", name: "SSD", internalDisk: false, browsable: true,
+        path: "/Volumes/SSD", name: "SSD", internalDisk: false, browsable: true, readOnly: false,
         available: capacity.free, total: capacity.total
       ).usedBytes
     }
@@ -28,7 +28,7 @@ struct MacStorageVisibilityTests {
     let paths = ["/", "/Volumes/SSD", "/Volumes/SSD/Archive"]
     let drives = paths.map {
       StorageDrive(
-        path: $0, name: $0, internalDisk: $0 == "/", browsable: true,
+        path: $0, name: $0, internalDisk: $0 == "/", browsable: true, readOnly: false,
         available: 100, total: 200)
     }
     #expect(StorageDrives.containing(("/Users/me", drives))?.path == "/")

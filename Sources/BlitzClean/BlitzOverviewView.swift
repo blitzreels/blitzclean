@@ -27,10 +27,10 @@ struct BlitzOverviewView: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 24) {
         OverviewVitals(monitor: monitor, memory: memory, navigation: navigation)
-        ConnectedDrivesView(compact: false, open: navigation.openDrive)
         OverviewDashboard(
           monitor: monitor, memory: memory, processes: processes, recovery: recovery,
-          navigation: navigation, storage: storage, drive: drive, history: history,
+          navigation: navigation, storage: storage, drive: drive, clean: storage.clean,
+          history: history,
           worktrees: worktrees, restarts: restarts,
           pending: $pending)
         if audit.progress.startedAt == nil {
@@ -48,6 +48,7 @@ struct BlitzOverviewView: View {
               isMutating: models.isMutating, historyError: history.historyError),
             onCheck: { audit.check(models) }, onAction: perform)
         }
+        ConnectedDrivesView(compact: false, open: navigation.openDrive)
         if let error = monitor.historyPersistenceError {
           BlitzStatusLine(text: error, tone: .warning)
         }
@@ -75,10 +76,7 @@ struct BlitzOverviewView: View {
       pressure: processes.pressure, detachedCount: detached.count,
       detachedBytes: detached.reduce(0) { $0 + $1.memoryBytes },
       recoveryCount: recovery.attentionCount,
-      personalFiles: .init(
-        oldCount: storage.oldFiles.visibleItems.count, oldBytes: storage.oldFiles.totalBytes,
-        oldAge: storage.oldFiles.age.title, largeCount: storage.largeFiles.items.count,
-        largeBytes: storage.largeFiles.totalBytes))
+      personalBytes: storage.clean.summary.personalBytes)
   }
 
   private func perform(_ action: AuditAction) {
@@ -87,9 +85,12 @@ struct BlitzOverviewView: View {
     case .memory: navigation.page = .memory
     case .cpu: navigation.page = .cpu
     case .recovery: navigation.page = .recovery
+    case .clean:
+      navigation.storagePage = .clean
+      navigation.page = .storage
     case .cleanup(let focus):
       storage.cleanupFocus = focus
-      navigation.storagePage = .cleanup
+      navigation.storagePage = .developer
       navigation.page = .storage
     }
   }

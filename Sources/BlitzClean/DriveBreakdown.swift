@@ -137,8 +137,10 @@ struct DriveCapacity: Equatable, Codable, Sendable {
       total: data.f_blocks * size, available: available,
       purgeable: important > 0 && UInt64(important) > available
         ? UInt64(important) - available : 0,
-      system: system, swap: spaceUsed("/System/Volumes/VM") ?? 0)
+      system: system, swap: swapBytes())
   }
+
+  static func swapBytes() -> UInt64 { spaceUsed("/System/Volumes/VM") ?? 0 }
 
   /// One APFS volume's own usage; statfs only reports the shared container.
   private static func spaceUsed(_ path: String) -> UInt64? {
@@ -275,9 +277,14 @@ struct DriveCatalog: Sendable {
         detail: "npm, pnpm, Gradle, Bun and Cargo downloads · fetched again on install",
         group: .caches,
         paths: [
-          h + "/.npm", h + "/Library/pnpm/store", h + "/.gradle/caches", h + "/.bun/install/cache",
-          h + "/.cargo/registry/cache",
+          h + "/.npm", h + "/Library/Caches/pnpm",
+          h + "/.gradle/caches", h + "/.bun/install/cache", h + "/.cargo/registry/cache",
         ], removal: .deleteContents, minimumAge: hour),
+      .init(
+        id: "caches.pnpmStore", title: "pnpm store",
+        detail:
+          "Shared by every project's node_modules · run pnpm store prune to drop unused packages",
+        group: .caches, paths: [h + "/Library/pnpm/store"], removal: .reveal),
       .init(
         id: "caches.temporary", title: "Temporary files",
         detail: "Left by apps and tools · items used in the last 6 hours stay", group: .caches,
@@ -306,8 +313,9 @@ struct DriveCatalog: Sendable {
         paths: ["/Library/Developer/CoreSimulator", Self.runtimeRoot], removal: .reveal),
       .init(
         id: "ai.codex.temporary", title: "Codex temporary files",
-        detail: "Scratch files from finished Codex tasks · unused for a day", group: .ai,
-        paths: [h + "/.codex/tmp", h + "/.codex/.tmp"], removal: .deleteContents,
+        detail: "Scratch files and caches from Codex · unused for a day", group: .ai,
+        paths: [h + "/.codex/tmp", h + "/.codex/.tmp", h + "/.codex/cache"],
+        removal: .deleteContents,
         minimumAge: 24 * hour),
       .init(
         id: "ai.codex.worktrees", title: "Codex worktrees",

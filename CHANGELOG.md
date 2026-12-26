@@ -1,5 +1,35 @@
 # Changelog
 
+## Unreleased
+
+### Storage
+
+- Storage opens on Clean, one page that deletes on this Mac and on external drives: temporary files, installers,
+  unpacked zips, duplicate downloads, caches, project build files, the Trash, and your own downloads, videos, zips
+  and large files.
+- Select your files unused for 30 days, 3 months or 6 months in one click. Delete frees the space right away; Move
+  to Trash comes with Undo.
+- Sizes count only the space deleting gives back, and the result shows free space measured before and after.
+- Kept items say why, with the app that has them open.
+- Scratch folders left by AI agents and builds in `/private/tmp` are found and cleaned.
+- `node_modules` has its own row, on external drives too. Folders that must stay are listed with the reason.
+- Mole tools: slim apps, remove apps, clear old project files, deep clean and refresh macOS from Clean, each with
+  a Preview that changes nothing. They run in Terminal.
+- Clean automatically below 30 GB free, off by default, for temporary files, caches, old `node_modules` and build
+  files.
+- Clean shows how much of the disk open apps are using as memory.
+- The old downloads and large files sections of Cleanup are gone; Clean covers both. Your Keep choices carry over.
+
+### Projects
+
+- Active ports lists every open port with what holds it, and Stop frees it. Services, apps and helpers an app
+  started ask first.
+
+### Fixes
+
+- BlitzClean no longer quits at launch when macOS saved a restart report without memory details (#12, #13). If 1.8.0
+  can't open on your Mac, download this version by hand.
+
 ## 1.8.0 - 2026-11-18
 
 - See used and free space for each connected drive, including external SSDs, in Overview, Storage and the menu bar.

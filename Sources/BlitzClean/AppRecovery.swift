@@ -10,6 +10,9 @@ struct RecoveryProcess: Codable, Equatable, Sendable {
   let startMicroseconds: UInt64
   let state: UInt32
 
+  var startedAt: Date {
+    Date(timeIntervalSince1970: Double(startSeconds) + Double(startMicroseconds) / 1_000_000)
+  }
   var stopped: Bool { state == SSTOP }
   var exited: Bool { state == SZOMB }
   var stateLabel: String {

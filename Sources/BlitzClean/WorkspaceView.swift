@@ -11,6 +11,8 @@ struct WorkspaceProjectsView: View {
   @State private var editing: WorkspacePreference?
   @State private var pending: LeftoverAction?
   @State private var showsAllLeftovers = false
+  @State private var portStop: PortStopReview?
+  @StateObject private var ports = ActivePortsModel()
   @StateObject var docker = DockerProjectsModel()
 
   private static let leftoverLimit = 8
@@ -47,9 +49,17 @@ struct WorkspaceProjectsView: View {
             pending = nil
             processes.quitLeftovers(.init(targets: action.processes, force: action.force))
           }, onCancel: { pending = nil })
+      } else if let review = portStop {
+        BlitzConfirmation(
+          title: review.title, message: review.message, confirmTitle: review.confirmTitle,
+          onConfirm: {
+            portStop = nil
+            stopPorts(review)
+          }, onCancel: { portStop = nil })
       }
     }
     .navigationTitle("Projects")
+    .onAppear { processes.refresh() }
     .task {
       while !Task.isCancelled {
         docker.refresh()
@@ -98,6 +108,15 @@ struct WorkspaceProjectsView: View {
             pressure: processes.pressure.risk)),
         pressure: processes.pressure.risk)
     }
+    let holders = processes.ports.filter { $0.matches(query) }
+    if !holders.isEmpty || ports.message != nil {
+      ActivePortsSection(
+        holders: holders, model: ports, showsEverything: !query.isEmpty,
+        keptRoots: controller.preferences.filter(\.keepRunning).map(\.directory)
+      ) { review in
+        if review.needsConfirmation { portStop = review } else { stopPorts(review) }
+      }
+    }
     if !grouped.repos.isEmpty { repoSection(grouped.repos) }
     if !grouped.others.isEmpty { section("Other running folders", grouped.others) }
     if let message = processes.leftoverMessage {
@@ -106,7 +125,7 @@ struct WorkspaceProjectsView: View {
     if !leftovers.isEmpty { leftoverSection(leftovers) }
     if !processes.hiddenLeftoverNames.isEmpty, query.isEmpty { hiddenLeftoversLine }
     if !stopped.isEmpty { section("Saved projects", stopped) }
-    if projects.isEmpty && leftovers.isEmpty {
+    if projects.isEmpty && leftovers.isEmpty && holders.isEmpty {
       Text(
         query.isEmpty
           ? "No projects yet. Running projects appear here; use Add project to save one."
@@ -361,6 +380,11 @@ struct WorkspaceProjectsView: View {
       Button("Show again") { processes.showHiddenLeftovers() }
         .blitzButton(.quiet).controlSize(.small)
     }
+  }
+
+  private func stopPorts(_ review: PortStopReview) {
+    ports.stop(
+      .init(holders: review.holders, force: review.force, onFinished: processes.refresh))
   }
 
   private func chooseProject() {

@@ -28,6 +28,7 @@ struct BlitzCleanApp: App {
         updates: appDelegate.updates
       )
       .environmentObject(cleanNavigation)
+      .task { await storageBreakdown.clean.watchFreeSpace(memoryRescue.announce) }
       .onReceive(devProcesses.$threads) { threads in
         memoryRescue.noteAgents(
           .make(

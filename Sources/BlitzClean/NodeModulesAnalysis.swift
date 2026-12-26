@@ -6,6 +6,7 @@ enum NodeStorageOrigin: String, Codable, Sendable {
   case npmCache
   case vercelBuild
   case triggerBuild
+  case projectBuild
 
   var isGenerated: Bool {
     self != .project
@@ -142,6 +143,8 @@ enum NodeModulesResolver {
       return "Vercel builds · \(rootName(request.projectRootPath))"
     case .triggerBuild:
       return "Trigger builds · \(rootName(request.projectRootPath))"
+    case .projectBuild:
+      return "Build output · \(rootName(request.projectRootPath))"
     case .project:
       guard let projectRootPath = request.projectRootPath else {
         return PathName.last(request.immediateProjectPath)
@@ -220,7 +223,92 @@ enum ProjectActivityResolver {
   private static let excludedDirectoryNames: Set<String> = [
     ".git", ".next", ".trigger", ".turbo", ".vercel", "build", "coverage", "dist", "node_modules",
     ".build", ".swiftpm", ".venv", "venv", "__pycache__", ".cache", "Pods", ".gradle",
+    "DerivedData", ".expo", ".parcel-cache", ".svelte-kit", ".nuxt", ".angular",
   ]
+}
+
+enum ProjectBuildResolver {
+  static let folderNames: Set<String> = [
+    ".next", ".turbo", ".build", "DerivedData", ".expo", ".parcel-cache",
+    ".svelte-kit", ".nuxt", ".angular",
+  ]
+
+  private static let jsFolderNames: Set<String> = [
+    ".next", ".turbo", ".expo", ".parcel-cache", ".svelte-kit", ".nuxt", ".angular",
+  ]
+
+  static func isBuildOutput(at path: String, fileManager: FileManager = .default) -> Bool {
+    let url = URL(fileURLWithPath: path).standardized
+    let name = url.lastPathComponent
+    if folderNames.contains(name) { return true }
+    if name == "target" {
+      let cargo = url.deletingLastPathComponent().appendingPathComponent("Cargo.toml").path
+      return fileManager.fileExists(atPath: cargo)
+    }
+    return false
+  }
+
+  static func resolve(_ path: String, fileManager: FileManager = .default) -> NodeModulesContext? {
+    let normalized = URL(fileURLWithPath: path).standardized.path
+    guard isBuildOutput(at: normalized, fileManager: fileManager) else { return nil }
+    let url = URL(fileURLWithPath: normalized)
+    let folderName = url.lastPathComponent
+    let parent = url.deletingLastPathComponent()
+
+    let projectRoot: String
+    let displayName: String
+    if jsFolderNames.contains(folderName),
+      let lockfileRoot = enclosingLockfileRoot(startingAt: parent, fileManager: fileManager)
+    {
+      projectRoot = lockfileRoot
+      let root = PathName.last(lockfileRoot)
+      if parent.path == lockfileRoot {
+        displayName = "\(root) · \(folderName)"
+      } else {
+        let prefix = lockfileRoot.hasSuffix("/") ? lockfileRoot : lockfileRoot + "/"
+        let scope =
+          parent.path.hasPrefix(prefix) ? String(parent.path.dropFirst(prefix.count)) : ""
+        displayName =
+          scope.isEmpty ? "\(root) · \(folderName)" : "\(root) · \(scope) · \(folderName)"
+      }
+    } else if folderName == "DerivedData",
+      ["build", ".build", "ios", "macos"].contains(parent.lastPathComponent.lowercased()),
+      parent.deletingLastPathComponent().path != parent.path
+    {
+      projectRoot = parent.deletingLastPathComponent().path
+      displayName = "\(PathName.last(projectRoot)) · \(folderName)"
+    } else {
+      projectRoot = parent.path
+      displayName = "\(PathName.last(projectRoot)) · \(folderName)"
+    }
+
+    return NodeModulesContext(
+      nodeModulesPath: normalized,
+      cleanupTargetPath: normalized,
+      projectRootPath: projectRoot,
+      displayName: displayName,
+      origin: .projectBuild,
+      manifestPath: nil,
+      lockfilePath: nil
+    )
+  }
+
+  private static func enclosingLockfileRoot(startingAt start: URL, fileManager: FileManager)
+    -> String?
+  {
+    var current = start.standardized
+    for _ in 0..<8 {
+      if NodeModulesResolver.lockfiles.contains(where: { lockfile in
+        fileManager.fileExists(atPath: current.appendingPathComponent(lockfile).path)
+      }) {
+        return current.path
+      }
+      let parent = current.deletingLastPathComponent()
+      guard parent.path != current.path else { break }
+      current = parent
+    }
+    return nil
+  }
 }
 
 private struct GeneratedRule {

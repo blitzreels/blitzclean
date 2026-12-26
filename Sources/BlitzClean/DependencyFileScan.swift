@@ -13,18 +13,21 @@ enum DependencyFileScan {
     let maximumEntries: Int
   }
 
-  struct Discovery {
-    let paths: [String]
+  struct ProjectDiscovery {
+    let nodeModules: [String]
+    let buildOutputs: [String]
     let complete: Bool
   }
 
-  static func discoverWithin(_ request: DiscoveryRequest) -> Discovery {
+  static func discoverProjectCachesWithin(_ request: DiscoveryRequest) -> ProjectDiscovery {
     guard let tree = FileTree(.init(path: request.root, needsMetadata: false)) else {
-      return .init(paths: [], complete: false)
+      return .init(nodeModules: [], buildOutputs: [], complete: false)
     }
-    var paths: [String] = []
+    var nodeModules: [String] = []
+    var buildOutputs: [String] = []
     var visited = 0
     var complete = true
+    let fileManager = FileManager.default
     while let entry = tree.next() {
       visited += 1
       guard visited <= request.maximumEntries, Date.now < request.deadline else {
@@ -35,35 +38,44 @@ enum DependencyFileScan {
       guard entry.kind == .directory else { continue }
       let name = entry.name
       if name == "node_modules" {
-        paths.append(entry.path)
+        nodeModules.append(entry.path)
+        tree.skip(entry)
+      } else if entry.level > 0,
+        ProjectBuildResolver.isBuildOutput(at: entry.path, fileManager: fileManager)
+      {
+        buildOutputs.append(entry.path)
         tree.skip(entry)
       } else if entry.level > 0,
         generatedDirectories.contains(name)
           || [".Trashes", ".Spotlight-V100", ".fseventsd", "Backups.backupdb"].contains(name)
+          || name.hasSuffix(".sparsebundle")
       {
         tree.skip(entry)
       }
     }
-    return .init(paths: paths, complete: complete)
+    return .init(nodeModules: nodeModules, buildOutputs: buildOutputs, complete: complete)
   }
 
-  static func discover(_ roots: [String]) -> [String] {
-    var uniqueRoots: [String] = []
-    for root in Set(roots.map { URL(fileURLWithPath: $0).standardizedFileURL.path }).sorted() {
-      if !uniqueRoots.contains(where: { root.hasPrefix($0 + "/") }) { uniqueRoots.append(root) }
-    }
-    let roots = uniqueRoots
-    let output = DiscoveredPaths()
-    DispatchQueue.concurrentPerform(iterations: min(2, roots.count)) { worker in
-      for index in stride(from: worker, to: roots.count, by: 2) {
-        guard let tree = FileTree(.init(path: roots[index], needsMetadata: false)) else {
+  static func discoverProjectCaches(_ roots: [String]) -> ProjectDiscovery {
+    let uniqueRoots = deduplicatedRoots(roots)
+    let nodeOutput = DiscoveredPaths()
+    let buildOutput = DiscoveredPaths()
+    DispatchQueue.concurrentPerform(iterations: min(2, uniqueRoots.count)) { worker in
+      let fileManager = FileManager.default
+      for index in stride(from: worker, to: uniqueRoots.count, by: 2) {
+        guard let tree = FileTree(.init(path: uniqueRoots[index], needsMetadata: false)) else {
           continue
         }
         while let entry = tree.next() {
           guard entry.kind == .directory else { continue }
           let name = entry.name
           if name == "node_modules" {
-            output.insert(entry.path)
+            nodeOutput.insert(entry.path)
+            tree.skip(entry)
+          } else if entry.level > 0,
+            ProjectBuildResolver.isBuildOutput(at: entry.path, fileManager: fileManager)
+          {
+            buildOutput.insert(entry.path)
             tree.skip(entry)
           } else if entry.level > 0, generatedDirectories.contains(name) {
             tree.skip(entry)
@@ -71,7 +83,20 @@ enum DependencyFileScan {
         }
       }
     }
-    return output.values
+    return .init(
+      nodeModules: nodeOutput.values, buildOutputs: buildOutput.values, complete: true)
+  }
+
+  static func discoverBuildOutputs(_ roots: [String]) -> [String] {
+    discoverProjectCaches(roots).buildOutputs
+  }
+
+  private static func deduplicatedRoots(_ roots: [String]) -> [String] {
+    var uniqueRoots: [String] = []
+    for root in Set(roots.map { URL(fileURLWithPath: $0).standardizedFileURL.path }).sorted() {
+      if !uniqueRoots.contains(where: { root.hasPrefix($0 + "/") }) { uniqueRoots.append(root) }
+    }
+    return uniqueRoots
   }
 
   static func measure(_ path: String) -> DependencyFootprint? {

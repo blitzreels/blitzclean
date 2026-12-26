@@ -19,9 +19,12 @@ struct BlitzStorageView: View {
         BlitzSegmentedPicker(
           title: "Storage", options: CleanStoragePage.allCases,
           selection: $navigation.storagePage, label: { $0.rawValue }
-        ).frame(maxWidth: 320)
+        ).frame(maxWidth: 400)
         Spacer()
-        if navigation.storagePage != .drive {
+        if navigation.storagePage == .clean {
+          CleanCapacityMeter(model: storage.clean, monitor: monitor, drives: drives)
+            .frame(width: 200)
+        } else if navigation.storagePage != .drive {
           if navigation.storagePage == .browse && selectedDrive == nil {
             Text(
               !inventory.loaded
@@ -36,6 +39,12 @@ struct BlitzStorageView: View {
       }.padding(.horizontal, BlitzUI.pagePadding).padding(.vertical, 12)
       Rectangle().fill(BlitzUI.separator).frame(height: 1)
       switch navigation.storagePage {
+      case .clean:
+        CleanView(
+          model: storage.clean, drives: drives,
+          onDeveloper: { navigation.storagePage = .developer },
+          onOpen: { navigation.page = $0 },
+          onThinSnapshots: storage.drive.thinTimeMachineSnapshots)
       case .drive:
         if let inspected {
           if let mounted = drives.first(where: {
@@ -112,12 +121,9 @@ struct BlitzStorageView: View {
             onManageSimulators: { openCleanup(.init(focus: .simulators, path: nil)) },
             onCleanup: openCleanup)
         }
-      case .cleanup:
+      case .developer:
         StorageCleanupView(
-          storage: storage, caches: cleanup, docker: docker, worktrees: worktrees,
-          onSearchDrives: {
-            reviewFiles(drives.flatMap(\.scanRoots))
-          })
+          storage: storage, caches: cleanup, docker: docker, worktrees: worktrees)
       }
     }
     .task { inventory.refresh() }
@@ -148,6 +154,9 @@ struct BlitzStorageView: View {
       if storage.overview.isScanning { storage.overview.cancelScan() }
       inspected = destination.drive
       navigation.storagePage = .drive
+    case .clean:
+      storage.clean.show(destination.drive.path)
+      navigation.storagePage = .clean
     case .browse:
       if storage.overview.isScanning { storage.overview.cancelScan() }
       folders.open(destination.drive.path)
@@ -172,7 +181,20 @@ struct BlitzStorageView: View {
       storage.selectProjectRoot(root)
     }
     storage.cleanupFocus = route.focus
-    navigation.storagePage = .cleanup
+    navigation.storagePage = .developer
+  }
+}
+
+private struct CleanCapacityMeter: View {
+  @ObservedObject var model: CleanModel
+  @ObservedObject var monitor: SystemMonitor
+  let drives: [StorageDrive]
+
+  var body: some View {
+    StorageCapacityMeter(
+      snapshot: monitor.snapshot,
+      drive: model.volume == CleanModel.startup
+        ? nil : drives.first { $0.path == model.volume })
   }
 }
 
@@ -211,7 +233,6 @@ struct StorageCleanupView: View {
   @ObservedObject var caches: QuickCleanModel
   @ObservedObject var docker: DockerStorageModel
   let worktrees: WorktreeSources
-  let onSearchDrives: () -> Void
   @StateObject private var simulators = SimulatorDevicesModel()
   @State private var repeatPending: [RemovedEntry] = []
   @State private var worktreePending: DeveloperArtifact?
@@ -222,22 +243,18 @@ struct StorageCleanupView: View {
         LazyVStack(alignment: .leading, spacing: 12) {
           CleanupScanBar(
             storage: storage, caches: caches, docker: docker, simulators: simulators,
-            repeats: storage.repeats, oldFiles: storage.oldFiles, largeFiles: storage.largeFiles,
-            worktrees: worktrees.model)
+            repeats: storage.repeats, worktrees: worktrees.model)
           BlitzStorageSection(
             title: "Caches and diagnostic reports", symbol: "archivebox",
-            detail: "Caches unchanged for 7 days and reports older than 30 days",
+            detail: caches.cacheAgeDays == 1
+              ? "Caches unchanged for 1 day (low disk space) and reports older than 30 days"
+              : "Caches unchanged for \(caches.cacheAgeDays) days and reports older than 30 days",
             trailing: nil, showsContent: true
           ) {
             QuickCleanView(model: caches, history: storage.overview)
           }.id(StorageCleanupFocus.caches)
           RemovedBeforeView(model: storage.repeats, pending: $repeatPending)
             .id(StorageCleanupFocus.regrown)
-          OldFilesView(model: storage.oldFiles, history: storage.overview)
-            .id(StorageCleanupFocus.oldFiles)
-          LargeFilesView(
-            model: storage.largeFiles, history: storage.overview, onSearchDrives: onSearchDrives
-          ).id(StorageCleanupFocus.largeFiles)
           SimulatorDevicesView(model: simulators, history: storage.overview)
             .id(StorageCleanupFocus.simulators)
           DeveloperCleanupView(model: storage)
@@ -293,21 +310,18 @@ struct StorageCleanupView: View {
   }
 }
 
-/// The Cleanup page's single refresh: every section rescans together.
+/// The Developer page's single refresh: every section rescans together.
 private struct CleanupScanBar: View {
   @ObservedObject var storage: StorageBreakdownModel
   @ObservedObject var caches: QuickCleanModel
   @ObservedObject var docker: DockerStorageModel
   @ObservedObject var simulators: SimulatorDevicesModel
   @ObservedObject var repeats: RepeatCleanupModel
-  @ObservedObject var oldFiles: OldFilesModel
-  @ObservedObject var largeFiles: LargeFilesModel
   @ObservedObject var worktrees: DeveloperBrowserModel
 
   private var activeScans: [String] {
     [
-      (caches.isScanning, "caches"), (oldFiles.isScanning, "old files"),
-      (largeFiles.isScanning, "large files"), (storage.isScanning, "project folders"),
+      (caches.isScanning, "caches"), (storage.isScanning, "project folders"),
       (simulators.isRefreshing, "simulators"), (repeats.isChecking, "regrown folders"),
       (docker.isRefreshing, "Docker"), (worktrees.isScanning, "worktrees"),
     ].compactMap { $0.0 ? $0.1 : nil }
@@ -315,8 +329,7 @@ private struct CleanupScanBar: View {
 
   private var isBusy: Bool {
     storage.isCleaning || caches.isCleaning || docker.isCleaning || simulators.busyID != nil
-      || !repeats.removing.isEmpty || !worktrees.deleting.isEmpty || oldFiles.isTrashing
-      || !largeFiles.moving.isEmpty
+      || !repeats.removing.isEmpty || !worktrees.deleting.isEmpty
   }
 
   var body: some View {
@@ -345,8 +358,6 @@ private struct CleanupScanBar: View {
     caches.scan()
     docker.refresh()
     repeats.check(force: true)
-    oldFiles.scan()
-    largeFiles.scan()
     worktrees.scan()
     Task { await simulators.refresh() }
   }

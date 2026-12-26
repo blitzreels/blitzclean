@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Merged Git worktrees, shown as one Storage → Cleanup section.
+/// Merged Git worktrees, shown as one Storage → Developer section.
 struct WorktreeCleanupView: View {
   @ObservedObject var model: DeveloperBrowserModel
   @ObservedObject var processes: DevProcessModel

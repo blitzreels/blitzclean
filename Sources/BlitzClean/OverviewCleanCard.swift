@@ -58,7 +58,7 @@ extension AuditCheck {
     switch self {
     case .resources: "memorychip"
     case .caches: "archivebox"
-    case .oldFiles: "clock.arrow.circlepath"
+    case .files: "film.stack"
     case .projects: "folder"
     case .docker: "shippingbox"
     case .apps: "waveform.path.ecg"
@@ -259,7 +259,6 @@ struct OverviewCleanCard: View {
 
   private func cleanupResult(_ result: AuditCleanupResult) -> some View {
     let removed = result.outcome.removedCount > 0
-    let tint = removed ? BlitzUI.mint : BlitzUI.warning
     return VStack(alignment: .leading, spacing: 12) {
       VStack(alignment: .leading, spacing: 2) {
         if removed {

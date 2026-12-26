@@ -34,6 +34,10 @@ final class FileTree {
     var level: Int { Int(pointer.pointee.fts_level) }
     var path: String { String(cString: pointer.pointee.fts_path) }
     var metadata: stat? { pointer.pointee.fts_statp?.pointee }
+    var reclaimable: UInt64 {
+      guard let metadata, let path = pointer.pointee.fts_path else { return 0 }
+      return ReclaimableSize.of(.init(path: path, metadata: metadata))
+    }
     var name: String {
       withUnsafePointer(to: &pointer.pointee.fts_name) {
         $0.withMemoryRebound(to: CChar.self, capacity: Int(pointer.pointee.fts_namelen) + 1) {

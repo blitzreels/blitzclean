@@ -10,6 +10,12 @@ struct StorageBreakdownScanner: Sendable {
 
   var timing: @Sendable (Timing) -> Void = { _ in }
   var measure: @Sendable (String) -> DependencyFootprint? = DependencyFileScan.measure
+  var locationLimit = LocationLimit(seconds: 15, entries: 150_000)
+
+  struct LocationLimit: Sendable {
+    let seconds: TimeInterval
+    let entries: Int
+  }
 
   struct Request {
     /// Limits the scan to one folder the user chose; nil checks every project location.
@@ -34,13 +40,7 @@ struct StorageBreakdownScanner: Sendable {
     let activeProcesses = ProjectProcessScanner().processes()
     let activeWorkingDirectories = Set((activeProcesses ?? []).map(\.workingDirectory))
 
-    let projectRoots = existingPaths(
-      [
-        "\(home)/dev",
-        "\(home)/Developer",
-        "\(home)/Projects",
-        "\(home)/Documents",
-      ] + DeveloperLocations.additionalProjectRoots)
+    let projectRoots = existingPaths(DeveloperLocations.projectRoots(home: home))
     let nodeModules = nodeModulesCategory(
       NodeModulesScanRequest(
         roots: projectRoots,
@@ -69,12 +69,16 @@ struct StorageBreakdownScanner: Sendable {
 
   private func scanLocation(_ input: LocationRequest) -> StorageScanResult {
     let root = input.root
-    let discovery = DependencyFileScan.discoverWithin(
-      .init(root: root, deadline: .now.addingTimeInterval(15), maximumEntries: 150_000))
+    let discovery = DependencyFileScan.discoverProjectCachesWithin(
+      .init(
+        root: root, deadline: .now.addingTimeInterval(locationLimit.seconds),
+        maximumEntries: locationLimit.entries))
     let processes = ProjectProcessScanner().processes()
     let category = nodeModulesCategory(
       .init(
-        roots: discovery.paths,
+        roots: [],
+        discoveredNodeModules: discovery.nodeModules,
+        discoveredBuildOutputs: discovery.buildOutputs,
         activeWorkingDirectories: Set((processes ?? []).map(\.workingDirectory)),
         activeProcesses: processes, containingRoot: root))
     let checked = StorageCategory(
@@ -113,10 +117,21 @@ struct StorageBreakdownScanner: Sendable {
 
   private func nodeModulesCategory(_ request: NodeModulesScanRequest) -> StorageCategory {
     var phase = Date.now
-    let paths = DependencyFileScan.discover(request.roots)
+    let nodePaths: [String]
+    let buildPaths: [String]
+    if let discoveredNode = request.discoveredNodeModules,
+      let discoveredBuilds = request.discoveredBuildOutputs
+    {
+      nodePaths = discoveredNode
+      buildPaths = discoveredBuilds
+    } else {
+      let discovered = DependencyFileScan.discoverProjectCaches(request.roots)
+      nodePaths = discovered.nodeModules
+      buildPaths = discovered.buildOutputs
+    }
     timing(.init(stage: "dependencies.discover", seconds: Date.now.timeIntervalSince(phase)))
     phase = .now
-    let contexts = paths.map { path in
+    let nodeContexts = nodePaths.map { path in
       NodeModulesResolver.resolve(
         NodeModulesResolutionRequest(
           nodeModulesPath: path,
@@ -124,6 +139,10 @@ struct StorageBreakdownScanner: Sendable {
         )
       )
     }
+    let buildContexts = buildPaths.compactMap { path in
+      ProjectBuildResolver.resolve(path, fileManager: fileManager)
+    }
+    let contexts = nodeContexts + buildContexts
     let containedContexts = contexts.filter { context in
       guard let root = request.containingRoot else { return true }
       guard let root = ReviewFile.canonicalPath(root),
@@ -307,6 +326,8 @@ struct StorageBreakdownScanner: Sendable {
 
 private struct NodeModulesScanRequest {
   let roots: [String]
+  var discoveredNodeModules: [String]? = nil
+  var discoveredBuildOutputs: [String]? = nil
   let activeWorkingDirectories: Set<String>
   /// Nil when running processes could not be read; every dependency is then kept.
   let activeProcesses: [ProjectProcessInfo]?

@@ -41,6 +41,7 @@ other removals are reviewed first, and personal files go to the Trash.
 - Free memory by stopping apps, AI workers, and project services. Suspend/Resume keeps worker memory allocated.
 - Open independent emergency controls with Control–Option–Command–R, even while the dashboard is busy.
   Select local workers or the shared Codex app, then Stop; Force Stop requires confirmation.
+- See every open port and what holds it, and free it with Stop. Services, apps and their helpers ask first.
 - Stop project dev servers and associated Docker containers together, preserving database volumes.
 - Inspect individual process footprints in Memory → Processes, sorted by RAM and searchable by name, owner,
   project path, or PID. Restricted measurements stay marked as unavailable.
@@ -50,7 +51,9 @@ other removals are reviewed first, and personal files go to the Trash.
 - Find what fills your disk by browsing every drive with folder sizes, or by ranking the largest files.
 - Review caches, `node_modules`, build output, simulators, Docker, and merged worktrees before removing them,
   and see when removed folders grow back.
-- Reduce supported System Data in Storage → Cleanup: eligible browser and developer caches, plus crash and
+- Delete temporary files, unpacked zips, old downloads, videos and large files on this Mac and external drives in
+  Storage → Clean, and see the free space measured before and after.
+- Reduce supported System Data in Storage → Developer: eligible browser and developer caches, plus crash and
   hang reports older than 30 days. Reports require explicit selection and review.
 - Filter large videos and images, find exact duplicates, and make smaller copies with FFmpeg.
 

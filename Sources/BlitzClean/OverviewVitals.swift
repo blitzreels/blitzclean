@@ -46,7 +46,7 @@ struct OverviewVitals: View {
     HStack(spacing: 12) {
       ForEach(vitals) { vital in
         Button {
-          if vital.page == .storage { navigation.storagePage = .drive }
+          if vital.page == .storage { navigation.storagePage = .clean }
           navigation.page = vital.page
         } label: {
           tile(vital)

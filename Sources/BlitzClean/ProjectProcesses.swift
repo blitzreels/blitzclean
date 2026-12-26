@@ -155,28 +155,7 @@ enum ProjectProcessParser {
   }
 
   static func listeningPorts(_ output: String) -> [Int32: [Int]]? {
-    guard LsofFields.isWellFormed(output) else { return nil }
-    var processID: Int32?
-    var result: [Int32: Set<Int>] = [:]
-
-    for line in output.split(separator: "\n").map(String.init) {
-      switch line.first {
-      case "p":
-        processID = Int32(line.dropFirst())
-      case "n":
-        guard let processID, let port = port(String(line.dropFirst())) else {
-          continue
-        }
-
-        result[processID, default: []].insert(port)
-      default:
-        continue
-      }
-    }
-
-    return result.mapValues { ports in
-      ports.sorted()
-    }
+    PortListing.listeners(output).map(PortListing.ports)
   }
 
   static func processParents(_ output: String) -> [Int32: Int32]? {
@@ -187,18 +166,6 @@ enum ProjectProcessParser {
       if parents[processID] == nil { parents[processID] = parentProcessID }
     }
     return parents
-  }
-
-  private static func port(_ endpoint: String) -> Int? {
-    guard let separator = endpoint.lastIndex(of: ":") else {
-      return nil
-    }
-
-    let suffix = endpoint[endpoint.index(after: separator)...]
-    let digits = suffix.prefix { character in
-      character.isNumber
-    }
-    return Int(digits)
   }
 }
 

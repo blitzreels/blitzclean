@@ -51,16 +51,17 @@ enum CleanPage: String, CaseIterable, Identifiable {
 }
 
 enum CleanStoragePage: String, CaseIterable {
+  case clean = "Clean"
   case drive = "Drives"
   case browse = "Browse"
-  case cleanup = "Cleanup"
+  case developer = "Developer"
 
   static func restored(_ value: String?) -> Self {
     switch value {
     case "Drive", "Mac", "Inventory": .drive
-    case "Caches", "Dependencies": .cleanup
+    case "Dependencies": .developer
     case "Files & media", "Files": .browse
-    default: value.flatMap(Self.init(rawValue:)) ?? .drive
+    default: value.flatMap(Self.init(rawValue:)) ?? .clean
     }
   }
 }
@@ -87,7 +88,12 @@ final class CleanNavigation: ObservableObject {
 
   func openDrive(_ destination: DriveDestination) {
     driveDestination = destination
-    storagePage = destination.action == .breakdown ? .drive : .browse
+    storagePage =
+      switch destination.action {
+      case .breakdown: .drive
+      case .clean: .clean
+      case .browse, .largestFiles: .browse
+      }
     page = .storage
   }
 
@@ -97,7 +103,7 @@ final class CleanNavigation: ObservableObject {
     page = CleanPage.restored(savedPage)
     storagePage =
       savedPage == "Developer storage" || savedPage == "Worktrees"
-      ? .cleanup : CleanStoragePage.restored(defaults.string(forKey: "navigation.storagePage"))
+      ? .developer : CleanStoragePage.restored(defaults.string(forKey: "navigation.storagePage"))
     defaults.set(page.rawValue, forKey: "navigation.page")
     defaults.set(storagePage.rawValue, forKey: "navigation.storagePage")
   }
@@ -105,7 +111,7 @@ final class CleanNavigation: ObservableObject {
   /// Opens the page that resolves the limiting resource.
   func review(_ pressure: PressureAssessment) {
     if pressure.limit == .disk {
-      storagePage = .drive
+      storagePage = .clean
       page = .storage
     } else {
       page = .projects
@@ -145,9 +151,8 @@ struct BlitzDashboardView: View {
         if navigation.page != .recovery {
           BlitzPageHeader(title: navigation.page.rawValue) {
             if navigation.page == .overview {
-              Button("Review storage cleanup", systemImage: "internaldrive") {
-                storage.cleanupFocus = nil
-                navigation.storagePage = .cleanup
+              Button("Clean storage", systemImage: "sparkles") {
+                navigation.storagePage = .clean
                 navigation.page = .storage
               }.blitzButton(.secondary)
             }
@@ -272,7 +277,7 @@ private struct BlitzSidebar: View {
   ) -> some View {
     let selected = selection == page
     let button = Button {
-      if page == .storage { navigation.storagePage = .drive }
+      if page == .storage { navigation.storagePage = .clean }
       navigation.page = page
     } label: {
       HStack(spacing: 10) {

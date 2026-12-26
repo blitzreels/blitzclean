@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The main drive at a glance: one bar, then each group with the few units that hold its space.
@@ -75,11 +76,15 @@ struct DriveBreakdownView: View {
             pendingAction = nil
             action.perform()
           }, onCancel: { pendingAction = nil })
-      } else if model.busyID != nil || model.message != nil {
+      } else if model.busyID != nil || model.isThinningSnapshots || model.message != nil {
         HStack(spacing: 8) {
           if model.busyID != nil {
             ProgressView().controlSize(.small)
             Text("Deleting…").font(BlitzType.body).foregroundStyle(BlitzUI.supportingText)
+          } else if model.isThinningSnapshots {
+            ProgressView().controlSize(.small)
+            Text("Thinning local snapshots…").font(BlitzType.body)
+              .foregroundStyle(BlitzUI.supportingText)
           } else if let message = model.message {
             BlitzStatusLine(text: message.text, tone: message.tone)
           }
@@ -185,6 +190,9 @@ struct DriveBreakdownView: View {
         row(unit)
         if unit.id != shown.last?.id { BlitzRowDivider(leading: 54) }
       }
+      if band.group == .system, let snapshots = model.snapshots, snapshots.isNotable {
+        snapshotRows(snapshots)
+      }
       if band.units.count > 5 {
         BlitzRowDivider(leading: 0)
         BlitzShowAllButton(
@@ -289,6 +297,53 @@ struct DriveBreakdownView: View {
         .blitzButton(.quiet).controlSize(.small)
     case .reveal, .none:
       EmptyView()
+    }
+  }
+
+  @ViewBuilder private func snapshotRows(_ snapshots: LocalSnapshotSummary) -> some View {
+    if snapshots.hasStagedOSUpdate {
+      BlitzRowDivider(leading: 54)
+      HStack(spacing: 12) {
+        Image(systemName: "arrow.down.circle.fill").frame(width: 26)
+          .foregroundStyle(BlitzUI.secondaryText)
+        VStack(alignment: .leading, spacing: 3) {
+          Text("macOS update snapshot staged").font(BlitzType.rowTitle).lineLimit(1)
+            .foregroundStyle(BlitzUI.primaryText)
+          Text(
+            "Included in System Data · install the pending macOS update or restart to release its space"
+          )
+          .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).lineLimit(2)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        Button("Software Update") {
+          if let url = URL(
+            string: "x-apple.systempreferences:com.apple.Software-Update-Settings.extension")
+          {
+            NSWorkspace.shared.open(url)
+          }
+        }.blitzButton(.secondary).controlSize(.small)
+          .frame(minWidth: 112, alignment: .trailing)
+        Color.clear.frame(width: 34, height: 1)
+      }.blitzRow()
+    }
+    if snapshots.timeMachineCount > 0 {
+      BlitzRowDivider(leading: 54)
+      HStack(spacing: 12) {
+        Image(systemName: "clock.arrow.circlepath").frame(width: 26)
+          .foregroundStyle(BlitzUI.secondaryText)
+        VStack(alignment: .leading, spacing: 3) {
+          Text(
+            "\(snapshots.timeMachineCount) Time Machine local \(snapshots.timeMachineCount == 1 ? "snapshot" : "snapshots")"
+          ).font(BlitzType.rowTitle).lineLimit(1).foregroundStyle(BlitzUI.primaryText)
+          Text("Included in System Data · macOS keeps these until disk space is needed or thinned")
+            .font(BlitzType.caption).foregroundStyle(BlitzUI.secondaryText).lineLimit(2)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+        if model.isThinningSnapshots { ProgressView().controlSize(.small) }
+        Button("Thin snapshots") { model.thinTimeMachineSnapshots() }
+          .blitzButton(.secondary).controlSize(.small)
+          .disabled(model.isThinningSnapshots || model.busyID != nil || model.isScanning)
+          .frame(minWidth: 112, alignment: .trailing)
+        Color.clear.frame(width: 34, height: 1)
+      }.blitzRow()
     }
   }
 }

@@ -98,11 +98,31 @@ struct DeveloperCleanupView: View {
       .onChange(of: ageThreshold) { _, _ in dependencyLimit = 20 }
 
       if !listing.generated.isEmpty {
+        let readyBuilds = listing.generated.filter { $0.cleanupAvailability?.isReady == true }
         BlitzStorageSection(
-          title: "Build caches", symbol: "hammer.fill", detail: "npm, Vercel, and Trigger outputs",
+          title: "Build caches", symbol: "hammer.fill",
+          detail: ".next, .build, DerivedData, Cargo, and other project build outputs",
           trailing: ByteText.full(listing.generated.reduce(0) { $0 + $1.bytes }),
           showsContent: true
         ) {
+          if readyBuilds.count > 1 {
+            HStack {
+              Text(
+                "\(readyBuilds.count) ready · "
+                  + ByteText.full(readyBuilds.reduce(0) { $0 + $1.bytes })
+              )
+              .font(BlitzType.caption).monospacedDigit().foregroundStyle(BlitzUI.secondaryText)
+              Spacer()
+              Button("Select all") {
+                for item in readyBuilds {
+                  model.setSelected(StorageSelection(path: item.path, isSelected: true))
+                }
+              }.blitzButton(.quiet).controlSize(.small)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(BlitzUI.quietFill)
+          }
           ForEach(listing.generated) { item in itemRow(item) }
         }
       }

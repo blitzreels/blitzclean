@@ -109,6 +109,20 @@ struct DriveKeptFolders {
     return names.contains { overlaps((relative, $0)) }
   }
 
+  static func adoptEarlierChoices() {
+    let key = "oldFiles.kept"
+    guard let paths = UserDefaults.standard.stringArray(forKey: key) else { return }
+    paths.forEach(keep)
+    UserDefaults.standard.removeObject(forKey: key)
+  }
+
+  static func keep(_ path: String) {
+    guard let drive = StorageDrives.containing((path, StorageDrives.mounted())) else { return }
+    let kept = Self(drive: drive)
+    guard let relative = kept.relative(path), !relative.isEmpty else { return }
+    kept.set(Array(Set(kept.folders + [relative])))
+  }
+
   func relative(_ path: String) -> String? {
     let visible = StorageGuidance.visiblePath(path)
     if visible == drive.path { return "" }

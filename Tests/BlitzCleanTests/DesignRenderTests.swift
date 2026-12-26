@@ -68,11 +68,18 @@ struct DesignRenderTests {
       to: directory.appendingPathComponent("Tray.png"), size: .init(width: 340, height: 820))
     let storage = StorageBreakdownModel()
     try await write(
+      CleanView(
+        model: storage.clean, drives: StorageDrives.mounted(), onDeveloper: {},
+        onOpen: { _ in }, onThinSnapshots: {}
+      )
+      .background(BlitzUI.canvasBackground).environment(\.colorScheme, .dark),
+      to: directory.appendingPathComponent("Storage clean.png"), wait: .seconds(25),
+      size: .init(width: 1080, height: 1300))
+    try await write(
       StorageCleanupView(
         storage: storage, caches: QuickCleanModel(), docker: DockerStorageModel(),
         worktrees: .init(
-          model: DeveloperBrowserModel(), processes: processes, workspaces: WorkspaceController()),
-        onSearchDrives: {}
+          model: DeveloperBrowserModel(), processes: processes, workspaces: WorkspaceController())
       )
       .background(BlitzUI.canvasBackground).environment(\.colorScheme, .dark),
       to: directory.appendingPathComponent("Storage cleanup.png"), wait: .seconds(20),
@@ -98,6 +105,70 @@ struct DesignRenderTests {
         .background(BlitzUI.canvasBackground).environment(\.colorScheme, .dark),
       to: directory.appendingPathComponent("Settings memory guard.png"),
       size: .init(width: 1080, height: 360))
+  }
+
+  @Test func rendersCleaningStatesWhenRequested() async throws {
+    guard let output = ProcessInfo.processInfo.environment["BLITZCLEAN_DESIGN_DIR"] else { return }
+    let directory = URL(fileURLWithPath: output, isDirectory: true)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let fixture = try CleanFixture()
+    defer { fixture.remove() }
+    try fixture.write(.init(path: "tmp/build/a.o", megabytes: 3, seed: 1, daysOld: 5))
+    try fixture.age(fixture.path("tmp/build"), days: 5)
+    let names = [
+      "Screen Recording 2026-06-02 at 14.03.22.mov", "Client interview final cut version 3.mp4",
+      "Conference talk.mov", "Old project archive.zip",
+    ]
+    for (index, name) in names.enumerated() {
+      try fixture.write(
+        .init(
+          path: "Movies/" + name, megabytes: 6 - index, seed: UInt8(index + 2),
+          daysOld: Double(120 + index * 200)))
+    }
+    let scope = fixture.scope([.temporary, .files])
+    let model = CleanModel(
+      .init(
+        services: .init(
+          scope: { _ in scope }, openPaths: { .success(.none) },
+          images: { MountedImages(volumes: [:]) },
+          remover: CleanRemover(openPaths: { .success(.none) }, projectReady: { _ in .ready }),
+          capacity: { _ in .init(path: "/", available: 12_300_000_000, isInternal: true) },
+          settle: {}, backupSnapshots: { 0 }, mayAct: { true }), record: { _ in }))
+    model.scan(CleanModel.startup)
+    #expect(await eventually { model.shelf.scannedAt != nil && !model.isScanning })
+    model.chooseUnused(.quarter)
+    let run = CleanRun(
+      volume: CleanModel.startup, items: model.selectedItems, method: .permanent,
+      isAutomatic: false)
+    let review = CleanConfirmation(run)
+    try await write(
+      BlitzConfirmation(
+        title: review.title, message: review.message, confirmTitle: review.confirmTitle,
+        onConfirm: {}, onCancel: {}
+      )
+      .frame(maxHeight: .infinity, alignment: .bottom)
+      .background(BlitzUI.canvasBackground).environment(\.colorScheme, .dark),
+      to: directory.appendingPathComponent("Clean confirmation.png"),
+      size: .init(width: 868, height: 420))
+    try FileManager.default.removeItem(atPath: fixture.path("Movies/" + names[2]))
+    await model.perform(run)
+    let drives = StorageDrives.mounted()
+    try await write(
+      CleanView(
+        model: model, drives: drives, onDeveloper: {}, onOpen: { _ in }, onThinSnapshots: {}
+      )
+      .background(BlitzUI.canvasBackground).environment(\.colorScheme, .dark),
+      to: directory.appendingPathComponent("Clean result compact.png"),
+      size: .init(width: 708, height: 520))
+    let key = "tray.showsConnectedDrives"
+    let saved = UserDefaults.standard.object(forKey: key)
+    UserDefaults.standard.set(true, forKey: key)
+    defer { UserDefaults.standard.set(saved, forKey: key) }
+    try await write(
+      ConnectedDrivesView(compact: true, open: { _ in }).padding(12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(BlitzUI.canvasBackground).environment(\.colorScheme, .dark),
+      to: directory.appendingPathComponent("Tray drives.png"), size: .init(width: 340, height: 280))
   }
 
   private func write(

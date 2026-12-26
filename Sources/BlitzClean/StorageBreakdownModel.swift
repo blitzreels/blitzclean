@@ -8,8 +8,8 @@ final class StorageBreakdownModel: ObservableObject {
   private static let automaticScanInterval: TimeInterval = 5 * 60
   let overview: CleanupOverviewModel
   lazy var repeats = RepeatCleanupModel(history: overview)
-  lazy var oldFiles = OldFilesModel()
-  lazy var largeFiles = LargeFilesModel()
+  lazy var clean = CleanModel(
+    .init(services: .system, record: { [overview] in overview.record($0) }))
   lazy var drive = DriveBreakdownModel(history: overview)
 
   @Published private(set) var categories: [StorageCategory] = []

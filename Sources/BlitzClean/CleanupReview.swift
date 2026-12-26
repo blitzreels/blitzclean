@@ -13,9 +13,11 @@ struct ReviewFile: Codable, Equatable, Identifiable, Sendable {
   var id: String { path }
   var name: String { PathName.last(path) }
   var isTemporary: Bool { path.hasPrefix("/private/") }
-  var kind: String {
-    let ext = URL(fileURLWithPath: path).pathExtension.lowercased()
-    if ["mov", "mp4", "m4v", "mkv", "webm"].contains(ext) { return "Video" }
+  var kind: String { Self.kind(path) }
+
+  static func kind(_ path: String) -> String {
+    let ext = (path as NSString).pathExtension.lowercased()
+    if ["mov", "mp4", "m4v", "mkv", "webm", "avi", "mts", "mxf"].contains(ext) { return "Video" }
     if ["png", "jpg", "jpeg", "heic", "webp", "gif", "tiff"].contains(ext) { return "Image" }
     if ["zip", "tgz", "gz", "dmg", "pkg", "iso", "tar", "rar", "7z", "xip", "apk", "ipa", "wpress"]
       .contains(ext)
@@ -227,10 +229,24 @@ enum CleanupActivity {
       FileManager.default.fileExists(atPath: target.path)
     else { return .blocked("Item moved, removed, or replaced by a link") }
     switch item.cleanupKind {
-    case .nodeModules, .generatedBuildCache:
-      let nodePath = item.cleanupKind == .nodeModules ? item.path : item.path + "/node_modules"
+    case .nodeModules:
       let context = NodeModulesResolver.resolve(
-        NodeModulesResolutionRequest(nodeModulesPath: nodePath, fileManager: .default))
+        NodeModulesResolutionRequest(nodeModulesPath: item.path, fileManager: .default))
+      guard context.cleanupTargetPath == item.path else {
+        return .blocked("Cleanup target changed")
+      }
+      return NodeModulesSafety.evaluate(
+        NodeModulesSafetyRequest(
+          context: context, activeWorkingDirectories: active, fileManager: .default))
+    case .generatedBuildCache:
+      let context: NodeModulesContext
+      if let buildContext = ProjectBuildResolver.resolve(item.path, fileManager: .default) {
+        context = buildContext
+      } else {
+        context = NodeModulesResolver.resolve(
+          NodeModulesResolutionRequest(
+            nodeModulesPath: item.path + "/node_modules", fileManager: .default))
+      }
       guard context.cleanupTargetPath == item.path else {
         return .blocked("Cleanup target changed")
       }

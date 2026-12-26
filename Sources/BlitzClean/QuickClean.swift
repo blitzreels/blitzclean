@@ -21,11 +21,36 @@ struct CacheRule: Sendable {
     return [
       .init(
         title: "npm downloads", path: home + "/.npm/_cacache",
-        recipe: "npm downloads packages again when needed.", owners: ["npm", "pnpm", "npx"],
+        recipe: "npm downloads packages again when needed.", owners: ["npm", "pnpm"],
+        kind: .cache),
+      .init(
+        title: "pnpm cache", path: home + "/Library/Caches/pnpm",
+        recipe: "pnpm downloads package metadata and archives again when needed.",
+        owners: ["pnpm"], kind: .cache),
+      .init(
+        title: "uv cache", path: home + "/.cache/uv",
+        recipe: "uv downloads Python wheels and packages again when needed.", owners: ["uv"],
+        kind: .cache),
+      .init(
+        title: "SwiftPM cache", path: home + "/Library/Caches/org.swift.swiftpm",
+        recipe: "Swift Package Manager downloads package repositories again when needed.",
+        owners: ["swift-package"], kind: .cache),
+      .init(
+        title: "Playwright browsers", path: home + "/Library/Caches/ms-playwright",
+        recipe: "Playwright downloads browser binaries again when tests run.",
+        owners: ["playwright"], kind: .cache),
+      .init(
+        title: "Device debug symbols", path: home + "/Library/Developer/Xcode/iOS DeviceSupport",
+        recipe: "Xcode extracts symbols again when that iPhone connects.", owners: ["Xcode"],
+        kind: .cache),
+      .init(
+        title: "watchOS debug symbols",
+        path: home + "/Library/Developer/Xcode/watchOS DeviceSupport",
+        recipe: "Xcode extracts symbols again when that Apple Watch connects.", owners: ["Xcode"],
         kind: .cache),
       .init(
         title: "Homebrew downloads", path: home + "/Library/Caches/Homebrew/downloads",
-        recipe: "Homebrew downloads installers again when needed.", owners: ["brew", "ruby"],
+        recipe: "Homebrew downloads installers again when needed.", owners: ["brew"],
         kind: .cache),
       .init(
         title: "pip cache", path: home + "/Library/Caches/pip",
@@ -37,9 +62,30 @@ struct CacheRule: Sendable {
         title: "Yarn cache", path: home + "/Library/Caches/Yarn",
         recipe: "Yarn downloads packages again.", owners: ["yarn"], kind: .cache),
       .init(
+        title: "Bun cache", path: home + "/.bun/install/cache",
+        recipe: "Bun downloads packages again when needed.", owners: ["bun"], kind: .cache),
+      .init(
+        title: "Gradle caches", path: home + "/.gradle/caches",
+        recipe: "Gradle downloads dependencies again on the next build.", owners: ["gradle"],
+        kind: .cache),
+      .init(
+        title: "Cargo cache", path: home + "/.cargo/registry/cache",
+        recipe: "Cargo downloads crates again on the next build.", owners: ["cargo"], kind: .cache),
+      .init(
+        title: "Node native build cache", path: home + "/Library/Caches/node-gyp",
+        recipe: "node-gyp downloads Node headers again when building native addons.",
+        owners: ["node-gyp"], kind: .cache),
+      .init(
+        title: "Electron downloads", path: home + "/Library/Caches/electron",
+        recipe: "Electron downloads binaries again when needed.", owners: ["electron-builder"],
+        kind: .cache),
+      .init(
+        title: "Codex cache", path: home + "/.codex/cache",
+        recipe: "Codex rebuilds its cache automatically.", owners: [], kind: .cache),
+      .init(
         title: "Xcode build data", path: home + "/Library/Developer/Xcode/DerivedData",
         recipe: "Xcode rebuilds indexes and intermediates. The next build takes longer.",
-        owners: ["Xcode", "xcodebuild", "swift", "swift-frontend", "clang"], kind: .cache),
+        owners: ["Xcode"], kind: .cache),
     ] + SystemDataCatalog.rules(home: home)
   }
 
@@ -62,8 +108,17 @@ struct CacheCandidate: Identifiable, Sendable {
   let path: String
   let rule: CacheRule
   let tree: CacheTree
+  let minimumAgeDays: Int
   var id: String { path }
   var name: String { PathName.last(path) }
+
+  init(path: String, rule: CacheRule, tree: CacheTree, minimumAgeDays: Int? = nil) {
+    self.path = path
+    self.rule = rule
+    self.tree = tree
+    self.minimumAgeDays = minimumAgeDays ?? rule.kind.minimumAgeDays
+  }
+
   var displayName: String {
     let parts = name.split(separator: "--", maxSplits: 1)
     if parts.count == 2, parts[0].count == 64, parts[0].allSatisfy(\.isHexDigit) {
@@ -76,11 +131,33 @@ struct CacheCandidate: Identifiable, Sendable {
 struct CacheScanRequest: Sendable {
   let rules: [CacheRule]
   let date: Date
+  /// Optional override for `.cache` minimum age (e.g. 1 day when disk space is below reserve).
+  let cacheMinimumAgeDays: Int?
+
+  init(rules: [CacheRule], date: Date, cacheMinimumAgeDays: Int? = nil) {
+    self.rules = rules
+    self.date = date
+    self.cacheMinimumAgeDays = cacheMinimumAgeDays
+  }
+
+  func minimumAgeDays(for kind: CleanupDataKind) -> Int {
+    kind == .cache ? (cacheMinimumAgeDays ?? kind.minimumAgeDays) : kind.minimumAgeDays
+  }
 }
 
 struct CacheScanResult: Sendable {
   let candidates: [CacheCandidate]
   let notes: [String]
+  let cacheMinimumAgeDays: Int
+
+  init(
+    candidates: [CacheCandidate], notes: [String],
+    cacheMinimumAgeDays: Int = CleanupDataKind.cache.minimumAgeDays
+  ) {
+    self.candidates = candidates
+    self.notes = notes
+    self.cacheMinimumAgeDays = cacheMinimumAgeDays
+  }
 }
 
 enum CacheCleanError: LocalizedError {
@@ -111,7 +188,7 @@ enum CacheCleaner {
     var newest = Date.distantPast
     var hasher = SHA256()
     while cursor < queue.count {
-      guard cursor < 60_000, Date.now < request.deadline else { throw CacheCleanError.limit }
+      guard cursor < 250_000, Date.now < request.deadline else { throw CacheCleanError.limit }
       let path = queue[cursor]
       cursor += 1
       var info = stat()
@@ -127,7 +204,7 @@ enum CacheCleaner {
       hasher.update(data: Data(identity.utf8))
       if type == S_IFDIR {
         let children = try FileManager.default.contentsOfDirectory(atPath: path).sorted()
-        guard queue.count + children.count <= 60_000 else { throw CacheCleanError.limit }
+        guard queue.count + children.count <= 250_000 else { throw CacheCleanError.limit }
         queue.append(contentsOf: children.map { path + "/" + $0 })
       }
     }
@@ -166,7 +243,7 @@ enum CacheCleaner {
   static func scan(_ request: CacheScanRequest) -> CacheScanResult {
     var candidates: [CacheCandidate] = []
     var notes: [String] = []
-    let deadline = Date.now.addingTimeInterval(45)
+    let deadline = Date.now.addingTimeInterval(60)
     guard let owners = try? processes() else {
       return .init(candidates: [], notes: [CacheCleanError.unverified.localizedDescription])
     }
@@ -186,7 +263,8 @@ enum CacheCleaner {
         notes.append("\(rule.title): folder could not be read or is a link.")
         continue
       }
-      let cutoff = request.date.addingTimeInterval(-Double(rule.kind.minimumAgeDays) * 86_400)
+      let ageDays = request.minimumAgeDays(for: rule.kind)
+      let cutoff = request.date.addingTimeInterval(-Double(ageDays) * 86_400)
       for child in children.sorted() {
         if Date.now >= deadline {
           notes.append("Scan time limit reached. Some caches were not measured.")
@@ -197,8 +275,9 @@ enum CacheCleaner {
         do {
           let contents = try tree(
             .init(
-              path: path, deadline: min(deadline, .now.addingTimeInterval(8)), olderThan: cutoff))
-          let candidate = CacheCandidate(path: path, rule: rule, tree: contents)
+              path: path, deadline: min(deadline, .now.addingTimeInterval(15)), olderThan: cutoff))
+          let candidate = CacheCandidate(
+            path: path, rule: rule, tree: contents, minimumAgeDays: ageDays)
           try validateLocation(candidate)
           if contents.bytes > 0 { candidates.append(candidate) }
         } catch CacheCleanError.recent {
@@ -208,7 +287,9 @@ enum CacheCleaner {
         }
       }
     }
-    return .init(candidates: candidates.sorted { $0.tree.bytes > $1.tree.bytes }, notes: notes)
+    return .init(
+      candidates: candidates.sorted { $0.tree.bytes > $1.tree.bytes }, notes: notes,
+      cacheMinimumAgeDays: request.minimumAgeDays(for: .cache))
   }
 
   static func delete(_ candidate: CacheCandidate) throws -> CleanupWin {
@@ -225,7 +306,7 @@ enum CacheCleaner {
     guard current == candidate.tree else { throw CacheCleanError.changed }
     guard
       current.newest
-        < Date.now.addingTimeInterval(-Double(candidate.rule.kind.minimumAgeDays) * 86_400)
+        < Date.now.addingTimeInterval(-Double(candidate.minimumAgeDays) * 86_400)
     else {
       throw CacheCleanError.recent
     }
@@ -245,9 +326,18 @@ protocol QuickCleanDriver: Sendable {
 }
 
 struct NativeQuickCleanDriver: QuickCleanDriver {
+  static func adaptiveCacheAgeDays(availableBytes: UInt64?) -> Int {
+    guard let available = availableBytes else { return CleanupDataKind.cache.minimumAgeDays }
+    return DiskSpacePolicy.risk(available) > .normal ? 1 : CleanupDataKind.cache.minimumAgeDays
+  }
+
   func scan() async -> CacheScanResult {
     await Task.detached(priority: .utility) {
-      CacheCleaner.scan(.init(rules: CacheRule.standard, date: .now))
+      let available = CleanupVolume.read(FileManager.default.homeDirectoryForCurrentUser.path)?
+        .available
+      let ageDays = Self.adaptiveCacheAgeDays(availableBytes: available)
+      return CacheCleaner.scan(
+        .init(rules: CacheRule.standard, date: .now, cacheMinimumAgeDays: ageDays))
     }.value
   }
 
@@ -269,6 +359,7 @@ final class QuickCleanModel: ObservableObject {
   private var scanNotes: [String] = []
   @Published private(set) var candidates: [CacheCandidate] = []
   @Published private(set) var notes: [String] = []
+  @Published private(set) var cacheAgeDays = CleanupDataKind.cache.minimumAgeDays
   @Published private(set) var isScanning = false
   @Published private(set) var isCleaning = false
   @Published private(set) var scannedAt: Date?
@@ -304,6 +395,7 @@ final class QuickCleanModel: ObservableObject {
     Task {
       let result = await driver.scan()
       candidates = result.candidates
+      cacheAgeDays = result.cacheMinimumAgeDays
       scanNotes = result.notes
       notes = result.notes
       selected.formIntersection(candidates.map(\.path))

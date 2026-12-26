@@ -5,9 +5,9 @@ import Testing
 
 @MainActor
 struct PersistenceRegressionTests {
-  @Test func storageDefaultsToDriveWithoutASeparateFilesTab() throws {
-    #expect(CleanStoragePage.restored(nil) == .drive)
-    #expect(CleanStoragePage.allCases.first == .drive)
+  @Test func storageDefaultsToCleanWithoutASeparateFilesTab() throws {
+    #expect(CleanStoragePage.restored(nil) == .clean)
+    #expect(CleanStoragePage.allCases.first == .clean)
     #expect(!CleanStoragePage.allCases.contains { $0.rawValue == "Files" })
   }
 
@@ -27,7 +27,7 @@ struct PersistenceRegressionTests {
     defaults.set("Dependencies", forKey: "navigation.storagePage")
     let migrated = CleanNavigation(defaults)
     #expect(migrated.page == .storage)
-    #expect(migrated.storagePage == .cleanup)
+    #expect(migrated.storagePage == .developer)
     migrated.storagePage = .browse
     let reopened = CleanNavigation(defaults)
     #expect(reopened.page == .storage)
@@ -38,7 +38,8 @@ struct PersistenceRegressionTests {
   @Test func legacyStorageChoicesKeepTheirTask() throws {
     let defaults = TestDefaults("navigation").defaults
     let choices: [String: CleanStoragePage] = [
-      "Mac": .drive, "Inventory": .drive, "Caches": .cleanup, "Dependencies": .cleanup,
+      "Mac": .drive, "Inventory": .drive, "Caches": .clean, "Cleanup": .clean,
+      "Dependencies": .developer,
       "Files & media": .browse, "Files": .browse,
     ]
     for (saved, expected) in choices {

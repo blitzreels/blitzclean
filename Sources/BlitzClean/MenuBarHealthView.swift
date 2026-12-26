@@ -128,6 +128,7 @@ struct MenuBarHealthLabel: View {
       openWindow.dashboard()
     }
     .onReceive(NotificationCenter.default.publisher(for: .openStorageReview)) { _ in
+      navigation.storagePage = .clean
       navigation.page = .storage
       openWindow.dashboard()
     }

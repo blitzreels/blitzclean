@@ -19,6 +19,9 @@ struct DriveBreakdownTests {
     #expect(unit("/Users/me/.Trash") == "trash")
     #expect(unit("/Users/me/Library/Developer/CoreSimulator/Devices") == "simulators.devices")
     #expect(unit("/Users/me/.codex/tmp", inherited: "ai.codex") == "ai.codex.temporary")
+    #expect(unit("/Users/me/.codex/cache", inherited: "ai.codex") == "ai.codex.temporary")
+    #expect(unit("/Users/me/Library/Caches/pnpm", inherited: "caches.apps") == "caches.packages")
+    #expect(unit("/Users/me/Library/pnpm/store") == "caches.pnpmStore")
     #expect(unit("/private/var/folders/x/T") == "caches.temporary")
   }
 
@@ -111,5 +114,28 @@ struct SimulatorRuntimeCatalogTests {
     #expect(id == "runtime:" + path)
     #expect(catalog.describe(id ?? "").removal == .simulatorRuntime)
     #expect(DriveRemoval.simulatorRuntime.isDestructive)
+  }
+}
+
+struct SystemSnapshotsTests {
+  @Test func parsesStagedOSUpdatesAndTimeMachineSnapshots() throws {
+    let output = """
+      Snapshots for disk /:
+      com.apple.os.update-182F05E3E69C
+      com.apple.os.update-MSUPrepareUpdate
+      com.apple.TimeMachine.2026-12-10-101500.local
+      com.apple.TimeMachine.2026-12-11-083000.local
+      """
+    let summary = try #require(SystemSnapshots.parse(output))
+    #expect(summary.hasStagedOSUpdate)
+    #expect(summary.osUpdateCount == 2)
+    #expect(summary.timeMachineCount == 2)
+    #expect(summary.isNotable)
+
+    let empty = try #require(SystemSnapshots.parse("Snapshots for disk /:\n"))
+    #expect(empty.snapshots.isEmpty)
+    #expect(!empty.isNotable)
+
+    #expect(SystemSnapshots.parse("tmutil: unexpected error") == nil)
   }
 }

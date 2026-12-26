@@ -13,6 +13,9 @@ final class DriveBreakdownModel: ObservableObject {
   /// iOS downloads no longer registered with the simulator service. macOS protects them, and removing one
   /// means registering it again, which macOS refuses while the disk is nearly full.
   @Published private(set) var protectedRuntimePaths: Set<String> = []
+  /// Local APFS snapshots (staged macOS updates and Time Machine snapshots) that sit inside System Data.
+  @Published private(set) var snapshots: LocalSnapshotSummary?
+  @Published private(set) var isThinningSnapshots = false
   @Published private(set) var message: BlitzStatusMessage?
   /// Display order from the last complete scan, so rows keep their place while sizes change.
   @Published private(set) var rank: [String: Int] = [:]
@@ -40,6 +43,54 @@ final class DriveBreakdownModel: ObservableObject {
     // The saved breakdown keeps the free space of its scan; free space is read live instead.
     refreshCapacity()
     refreshRuntimes()
+    refreshSnapshots()
+  }
+
+  func refreshSnapshots() {
+    Task {
+      let result = await Task.detached(priority: .utility) {
+        SystemSnapshots.read()
+      }.value
+      if case .success(let summary) = result, summary != snapshots {
+        snapshots = summary
+      }
+    }
+  }
+
+  func thinTimeMachineSnapshots() {
+    guard !isThinningSnapshots, busyID == nil else { return }
+    isThinningSnapshots = true
+    message = nil
+    let before = ResourceReading.now()
+    let beforeCount = snapshots?.timeMachineCount ?? 0
+    Task {
+      let result = await Task.detached(priority: .userInitiated) {
+        SystemSnapshots.thinTimeMachine()
+      }.value
+      let latest = await Task.detached(priority: .utility) {
+        SystemSnapshots.read()
+      }.value
+      if case .success(let summary) = latest { snapshots = summary }
+      let after = await ResourceReading.settled()
+      refreshCapacity()
+      isThinningSnapshots = false
+      switch result {
+      case .success:
+        let remaining = snapshots?.timeMachineCount ?? 0
+        let thinned = max(0, beforeCount - remaining)
+        let prefix =
+          thinned > 0
+          ? "Thinned \(thinned) Time Machine \(thinned == 1 ? "snapshot" : "snapshots")."
+          : "Asked macOS to thin local Time Machine snapshots."
+        message = .init(
+          text: prefix + " " + MeasuredResult.disk(.init(before: before, after: after)),
+          tone: .working)
+      case .failure(let error):
+        message = .init(
+          text: "Couldn't thin local snapshots: \(error.reason).",
+          tone: .warning)
+      }
+    }
   }
 
   /// Marks which iOS downloads the simulator service still lists, so only those count as deletable.
@@ -116,6 +167,7 @@ final class DriveBreakdownModel: ObservableObject {
       self.progress = nil
       save()
       refreshRuntimes()
+      refreshSnapshots()
     }
   }
 
@@ -231,6 +283,9 @@ final class DriveBreakdownModel: ObservableObject {
   private func perform(_ unit: DriveUnit) async -> Performed {
     let before = CleanupVolume.read(catalog.home)
     let catalog = catalog
+    let present = await Task.detached(priority: .userInitiated) {
+      DriveScanner(catalog: catalog).measure(unit)
+    }.value
     let outcome: DriveRemovalOutcome
     if unit.removal == .uninstall {
       outcome = await DriveRemover.uninstall(unit)
@@ -242,7 +297,7 @@ final class DriveBreakdownModel: ObservableObject {
     let measured = await Task.detached(priority: .userInitiated) {
       DriveScanner(catalog: catalog).measure(unit)
     }.value
-    let freed = unit.bytes > measured.bytes ? unit.bytes - measured.bytes : 0
+    let freed = present.bytes > measured.bytes ? present.bytes - measured.bytes : 0
     if !outcome.removed.isEmpty {
       history.record(
         CleanupWin(

@@ -266,6 +266,8 @@ final class MemoryRescueModel: NSObject, ObservableObject {
     }
   }
 
+  func announce(_ report: CleanReport) async { await notifications.sendCleaned(report) }
+
   func setDiskAlertsEnabled(_ enabled: Bool) {
     diskAlertsEnabled = enabled
     UserDefaults.standard.set(enabled, forKey: "disk.alertsEnabled")

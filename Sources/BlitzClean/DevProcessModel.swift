@@ -36,6 +36,7 @@ final class DevProcessModel: ObservableObject {
   @Published private(set) var projectMessages: [String: String] = [:]
   @Published private(set) var scanDuration: TimeInterval = 0
   @Published private(set) var leftovers: [LeftoverProcess] = []
+  @Published private(set) var ports: [PortHolder] = []
   @Published private(set) var stoppingLeftovers: Set<Int32> = []
   @Published private(set) var leftoverMessage: String?
   @Published private(set) var hiddenLeftoverNames =
@@ -136,6 +137,7 @@ final class DevProcessModel: ObservableObject {
       if workspaceRoots != scanned.workspaceRoots { workspaceRoots = scanned.workspaceRoots }
       if threads != scanned.threads { threads = scanned.threads }
       if leftovers != scanned.leftovers { leftovers = scanned.leftovers }
+      if ports != scanned.ports { ports = scanned.ports }
       ResourceSnapshotCache.groups = ResourceOwnership.groups(scanned.resources)
       ResourceSnapshotCache.scannedAt = .now
       identities = scanned.identities

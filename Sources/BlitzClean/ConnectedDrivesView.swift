@@ -47,7 +47,7 @@ final class ConnectedDrivesModel: ObservableObject {
 }
 
 struct DriveDestination: Equatable {
-  enum Action { case breakdown, browse, largestFiles }
+  enum Action { case breakdown, clean, browse, largestFiles }
   let drive: StorageDrive
   let action: Action
 }
@@ -137,7 +137,10 @@ struct ConnectedDrivesView: View {
                   Text("Capacity unavailable").font(BlitzType.body)
                 }
                 BlitzRowDivider(leading: 0)
-                HStack(spacing: 8) { actions(drive) }
+                ViewThatFits(in: .horizontal) {
+                  HStack(spacing: 8) { actions((drive, false)) }
+                  HStack(spacing: 8) { actions((drive, true)) }
+                }
               }.blitzCard(padding: 16)
             }
           }
@@ -178,21 +181,23 @@ struct ConnectedDrivesView: View {
       VStack(alignment: .leading, spacing: 3) {
         Text(drive.name).font(BlitzType.rowTitle).lineLimit(1).truncationMode(.middle)
         Text(
-          drive.usedBytes.map {
-            "\(ByteText.capacity($0)) used · \(ByteText.capacity(drive.available)) free"
-          } ?? "Capacity unavailable"
+          drive.usedBytes == nil
+            ? "Capacity unavailable" : "\(ByteText.capacity(drive.available)) free"
         )
         .font(BlitzType.caption).foregroundStyle(BlitzUI.supportingText)
         .lineLimit(1).minimumScaleFactor(0.8)
       }.help(drive.path)
       Spacer(minLength: 0)
-      actions(drive)
+      actions((drive, true))
     }.padding(.horizontal, 9).frame(height: 62)
   }
 
-  @ViewBuilder private func actions(_ drive: StorageDrive) -> some View {
-    actionButton((drive, .browse, "Browse folders", "folder"))
-    actionButton((drive, .largestFiles, "Largest files", "list.number"))
+  @ViewBuilder private func actions(_ input: (drive: StorageDrive, iconsOnly: Bool)) -> some View {
+    if input.drive.canBeCleaned {
+      actionButton((input.drive, .clean, "Clean", "sparkles", compact))
+    }
+    actionButton((input.drive, .browse, "Browse folders", "folder", input.iconsOnly))
+    actionButton((input.drive, .largestFiles, "Largest files", "list.number", input.iconsOnly))
   }
 
   private var footerHeight: CGFloat {
@@ -216,15 +221,18 @@ struct ConnectedDrivesView: View {
   }
 
   private func actionButton(
-    _ input: (drive: StorageDrive, action: DriveDestination.Action, label: String, symbol: String)
+    _ input: (
+      drive: StorageDrive, action: DriveDestination.Action, label: String, symbol: String,
+      iconOnly: Bool
+    )
   ) -> some View {
     Button {
       open(.init(drive: input.drive, action: input.action))
     } label: {
-      if compact {
+      if input.iconOnly {
         Image(systemName: input.symbol).frame(width: 16)
       } else {
-        Label(input.label, systemImage: input.symbol)
+        Label(input.label, systemImage: input.symbol).fixedSize()
       }
     }.blitzButton(.secondary).controlSize(.small)
       .accessibilityLabel("\(input.label) on \(input.drive.name)")

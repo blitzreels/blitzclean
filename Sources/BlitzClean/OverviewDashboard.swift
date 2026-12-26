@@ -10,6 +10,7 @@ struct OverviewDashboard: View {
   @ObservedObject var navigation: CleanNavigation
   @ObservedObject var storage: StorageBreakdownModel
   @ObservedObject var drive: DriveBreakdownModel
+  @ObservedObject var clean: CleanModel
   @ObservedObject var history: CleanupOverviewModel
   @ObservedObject var worktrees: DeveloperBrowserModel
   @ObservedObject var restarts: RestartReportModel
@@ -19,7 +20,9 @@ struct OverviewDashboard: View {
 
   var body: some View {
     let problems = OverviewProblems.make(input)
-    let message = drive.message?.text ?? processes.consumerMessage ?? processes.threadMessage
+    let message =
+      clean.report.map { "\($0.title). \($0.detail)" } ?? drive.message?.text ?? processes
+      .consumerMessage ?? processes.threadMessage
     VStack(alignment: .leading, spacing: 14) {
       if let message { BlitzStatusLine(text: message, tone: .working) }
       if problems.isEmpty {
@@ -38,10 +41,13 @@ struct OverviewDashboard: View {
       }
     }
     .task {
+      clean.scanIfNeeded(CleanModel.startup)
       drive.scanIfNeeded()
       worktrees.loadIfNeeded()
     }
   }
+
+  private var isDeleting: Bool { drive.removal != nil || clean.isBusy }
 
   // MARK: Cards
 
@@ -58,17 +64,23 @@ struct OverviewDashboard: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         Spacer(minLength: 12)
-        if !(problem.id == "disk" && drive.removal != nil) {
+        if !(problem.id == "disk" && isDeleting) {
           Button {
             perform(problem.fix)
           } label: {
             BlitzActionLabel(title: problem.fixTitle)
           }
           .blitzButton(isFirst ? .accent : .secondary).controlSize(.large)
-          .disabled(drive.busyID != nil)
+          .disabled(drive.busyID != nil || clean.isBusy)
         }
       }
-      if problem.id == "disk", let removal = drive.removal { removalProgress(removal) }
+      if problem.id == "disk" {
+        if let progress = clean.progress {
+          CleanProgressLine(progress: progress).padding(.leading, 50)
+        } else if let removal = drive.removal {
+          removalProgress(removal)
+        }
+      }
       if let includes = problem.includes {
         Text(includes).font(BlitzType.caption).foregroundStyle(BlitzUI.tertiaryText)
           .padding(.leading, 50).fixedSize(horizontal: false, vertical: true)
@@ -135,8 +147,7 @@ struct OverviewDashboard: View {
     return .init(
       diskAvailable: monitor.snapshot.diskAvailable, diskTotal: monitor.snapshot.diskTotal,
       units: drive.breakdown?.units ?? [], protectedRuntimePaths: drive.protectedRuntimePaths,
-      dependencyBytes: storage.readyItems.reduce(0) { $0 + $1.bytes },
-      oldFileBytes: storage.oldFiles.totalBytes, ramAvailable: monitor.snapshot.ramAvailable,
+      clean: clean.summary, ramAvailable: monitor.snapshot.ramAvailable,
       swapBytes: memory.sample?.swapUsed ?? 0, memory: processes.pressure.risk.tone,
       idle: FreeMemoryPlan.idle(
         .init(
@@ -161,6 +172,10 @@ struct OverviewDashboard: View {
 
   private func perform(_ fix: OverviewFix) {
     switch fix {
+    case .clean: confirmClean()
+    case .openClean:
+      clean.show(CleanModel.startup)
+      openStorage(.clean)
     case .freeDisk(let units): confirm(units)
     case .closeIdle(let idle):
       let commands = commands
@@ -177,8 +192,7 @@ struct OverviewDashboard: View {
     case .open(let page): navigation.page = page
     case .dismissRestart(let report): restarts.dismiss(report)
     case .stopBuild(let entry): processes.releaseBrake(.init(entry: entry, stop: true))
-    case .openDrive: openDrive()
-    case .openCleanup(let focus): openCleanup(focus)
+    case .openDrive: openStorage(.drive)
     }
   }
 
@@ -192,15 +206,19 @@ struct OverviewDashboard: View {
       perform: { drive.remove(units) })
   }
 
-  private func openDrive() {
-    navigation.storagePage = .drive
-    navigation.page = .storage
+  private func confirmClean() {
+    let clean = clean
+    let run = CleanRun(
+      volume: CleanModel.startup, items: clean.readyItems, method: .permanent, isAutomatic: false)
+    guard !run.items.isEmpty else { return }
+    let review = CleanConfirmation(run)
+    pending = .init(
+      title: review.title, message: review.message, confirmTitle: review.confirmTitle,
+      perform: { clean.clean(run) })
   }
 
-  private func openCleanup(_ focus: StorageCleanupFocus) {
-    storage.cleanupFocus = focus
-    navigation.storagePage = .cleanup
+  private func openStorage(_ page: CleanStoragePage) {
+    navigation.storagePage = page
     navigation.page = .storage
   }
-
 }

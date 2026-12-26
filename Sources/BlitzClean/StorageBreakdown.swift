@@ -67,7 +67,7 @@ struct SimulatorDeviceInfo: Identifiable, Equatable, Codable, Sendable {
 }
 
 enum StorageCleanupFocus: Hashable {
-  case oldFiles, largeFiles, caches, simulators, regrown, projects, docker
+  case caches, simulators, regrown, projects, docker
 }
 
 enum ProjectProcessStopMessage {

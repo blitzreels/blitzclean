@@ -23,11 +23,12 @@ struct DevProcessScanner: Sendable {
       $0.userID == currentUserID && $0.processID != getpid()
     }
     if records.isEmpty { problems.append("Couldn't read running processes.") }
-    let portsByProcess = value(
+    let listeners = value(
       .init(
         result: DeveloperCommand.run(ProcessCommands.listeningPorts)
-          .readMatches(ProjectProcessParser.listeningPorts),
-        subject: "listening ports", fallback: [:]))
+          .readMatches(PortListing.listeners),
+        subject: "listening ports", fallback: []))
+    let portsByProcess = PortListing.ports(listeners)
     let workingDirectories = Dictionary(
       records.compactMap { record in
         ProcessWorkingDirectory.read(record.processID).map { (record.processID, $0) }
@@ -77,26 +78,31 @@ struct DevProcessScanner: Sendable {
     let identities = Dictionary(
       records.compactMap { process -> (Int32, DevProcessIdentity)? in
         guard let identity = DevProcessIdentity.read(process.processID),
-          Double(identity.process.startSeconds) + Double(identity.process.startMicroseconds)
-            / 1_000_000 < startedAt
+          identity.process.startedAt.timeIntervalSince1970 < startedAt
         else { return nil }
         return (process.processID, identity)
       }, uniquingKeysWith: { first, _ in first })
-    let startTimes = identities.mapValues {
-      Double($0.process.startSeconds) + Double($0.process.startMicroseconds) / 1_000_000
-    }
+    let startTimes = identities.mapValues(\.process.startedAt.timeIntervalSince1970)
     let threads = AIThreadGrouping.threads(
       AIThreadInput(
         records: records, directories: workingDirectories, footprints: footprints,
         startTimes: startTimes,
         home: FileManager.default.homeDirectoryForCurrentUser.path,
         stoppedIDs: Set(identities.compactMap { $0.value.process.stopped ? $0.key : nil })))
+    let apps = LeftoverProcessFinder.RunningApps.current()
     let leftovers = LeftoverProcessFinder.find(
       .init(
         records: records, executables: executables, directories: workingDirectories,
-        footprints: footprints, identities: identities, apps: .current(),
+        footprints: footprints, identities: identities, apps: apps,
         excludedIDs: Set(threads.flatMap(\.processIDs)),
         keptRunningRoots: WorkspacePreferences.load().filter(\.keepRunning).map(\.directory)))
+    let managed = LeftoverProcessFinder.recentManagedJobs(
+      newestStart: listeners.compactMap { startTimes[$0.processID] }.max() ?? 0)
+    let holders = PortHolder.all(
+      .init(
+        listeners: listeners, records: records, executables: executables,
+        directories: workingDirectories, footprints: footprints, identities: identities,
+        managedIDs: (try? managed.get().processIDs) ?? [], apps: apps.bundlePaths))
     let resources = ResourceOwnership.processes(
       .init(
         records: records, directories: workingDirectories, footprints: footprints,
@@ -116,6 +122,7 @@ struct DevProcessScanner: Sendable {
       leftovers: value(
         .init(
           result: leftovers, subject: "the background jobs macOS manages", fallback: [])),
+      ports: holders,
       problems: problems)
   }
 

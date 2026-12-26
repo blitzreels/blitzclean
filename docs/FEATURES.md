@@ -10,9 +10,9 @@ The [README](../README.md) has the overview, and [Privacy](PRIVACY.md) covers da
 | Overview | One-click cache cleanup, CPU, RAM, storage, pressure guidance, and the AI threads using the most memory. |
 | Memory | Apps and AI sessions with process controls, individual process footprints, search, and pressure history. |
 | CPU | Current usage per process. A process using several cores can exceed 100%. |
-| Storage | Browse, Inventory, and Cleanup, with no nested tab bar. |
+| Storage | Clean (delete on any drive), Drives, Browse, and Developer, with no nested tab bar. |
 | Revive apps | Live app checks, Revive and Force Quit on each app, bulk recovery for stopped apps, and recent crashes. |
-| Projects | Servers and background workers grouped by project, with memory, CPU, Stop, Pause and Resume, and Keep running. Leftover processes whose app or terminal closed. |
+| Projects | Active ports with Stop. Servers and background workers grouped by project, with memory, CPU, Stop, Pause and Resume, and Keep running. Leftover processes whose app or terminal closed. |
 | Settings | Permission setup, menu bar values, notifications, launch at login, and project locations. |
 
 ## Menu bar
@@ -58,6 +58,22 @@ measurements last. The first 30 rows appear initially; Show all reveals the rema
 The list covers accessible processes in the current user account and excludes BlitzClean itself.
 These footprints do not sum to total system RAM. The existing Apps & AI view retains process controls.
 
+## Active ports
+
+Projects lists every port something on this Mac is listening on (`lsof`), read again each time the page opens.
+Each row shows the port, what holds it, its folder, PID, uptime and RAM. Click the port to open it in the browser.
+A badge marks ports other devices on your network can reach. The search field accepts a port number.
+
+- **Servers you started** stop at once with SIGTERM. **Stop N…** stops them together after you confirm the list.
+- **Helpers an app started** (its parent process is that app) and **background services** ask first. A service is
+  stopped with `launchctl bootout` and stays off until you log in again or start it yourself.
+- **Apps** quit normally and can still ask you to save. **macOS** ports cannot be stopped here; the AirPlay
+  Receiver row (5000 and 7000) opens its setting.
+
+Before each stop, BlitzClean checks that the PID still has the same start time and executable. Projects set to Keep
+running are left alone. A process still running after four seconds gets Force Quit. When something else opens the
+port again, the message names it.
+
 ## Leftover processes
 
 Projects lists processes that kept running after the app or terminal that started them closed:
@@ -78,6 +94,37 @@ from the list until Show again. Hidden names are the only saved data.
 
 ## Find and remove storage
 
+### Clean
+
+Storage opens on Clean. Pick this Mac or a connected drive; BlitzClean checks it and lists what can go.
+
+- **Safe to delete**, selected in advance: temporary files, installers of apps you already have, zips whose
+  contents are already unpacked, duplicate downloads, caches, `node_modules`, build output, the Trash.
+- **node_modules** is selected in advance only when its project was not used for 30 days, and never on an external
+  drive. Folders without a lockfile or `package.json`, in use, or shared with another folder are listed with the
+  reason and kept. Mounted disk images are not searched.
+- **Your files**, never selected in advance: Downloads and Desktop, videos, zips and disk images, and other files
+  over 50 MB. Select everything unused for 30 days, 3 months or 6 months in one click, or tick files one by one.
+- **Delete** frees the space right away and cannot be undone. **Move to Trash** keeps files recoverable, with Undo;
+  that space returns when the Trash is emptied.
+- Files that are open, named in a running command, or changed since the check are kept, with the app that holds
+  them. Files in Git repositories and editing libraries are left out of the age picks.
+- Sizes count only what deleting gives back. Copies that share their data on disk are left out.
+- The result shows the free space measured before and after.
+- **Clean automatically below 30 GB free** is off until you turn it on. It deletes only temporary files, caches
+  old `node_modules` and build files, at most every 30 minutes, and notifies you.
+- When open apps have written 5 GB or more of memory to the disk, Clean shows the amount and opens Memory.
+
+Emptying the Trash from BlitzClean needs Full Disk Access.
+
+### Mole tools
+
+The end of Clean runs [Mole](https://mole.fit), a separate command-line cleaner, in Terminal: Slim apps
+(`mo slim`), Remove apps (`mo uninstall`), Old project files (`mo purge`), Deep clean (`mo clean`) and Refresh macOS
+(`mo optimize`). Preview adds `--dry-run` and changes nothing. Deep clean and Refresh macOS start without a list, so
+they ask first. Update runs `mo update`. The card shows only when Mole is installed (`brew install mole`). What Mole
+removes is not in BlitzClean's removal log.
+
 ### Quick clean
 
 Overview scans known npm, Homebrew, pip, Yarn, Xcode, Safari, Chrome, and Firefox cache locations on first appearance.
@@ -86,11 +133,11 @@ seven days; running tools, open files, symbolic links, changed contents, and unv
 This does not remove apps, personal files, project dependencies, or Docker data.
 The animation runs during scanning and cleanup and respects Reduce Motion. Completion reports removed cache
 bytes separately from the observed change in free disk space. Skips remain visible through Details, which opens
-the shared Storage Cleanup view. Scan again refreshes the estimate. No Mole installation is required.
+Storage → Developer. Scan again refreshes the estimate. No Mole installation is required.
 
 ### System Data cleanup
 
-Storage → Cleanup starts with System Data cleanup. It lists eligible caches and user-owned diagnostic reports.
+Storage → Developer starts with System Data cleanup. It lists eligible caches and user-owned diagnostic reports.
 Browser caches stay while the browser or known helpers run. Personal browser profiles, history, and passwords
 are outside the supported cache roots. Cache contents must be unchanged for at least seven days.
 Diagnostic reports must be regular `.ips`, `.crash`, `.diag`, `.hang`, or `.spin` files, directly inside the
@@ -101,15 +148,7 @@ All removals recheck location, identity, age, current ownership, and open files,
 The eligible cleanup size is not Apple's full System Data figure. As described in
 [Apple's Storage documentation](https://support.apple.com/en-lamr/guide/mac-help/mchl3d437fbc/mac), that category
 also contains runtime resources and app support data. BlitzClean does not delete macOS, swap, backups,
-app databases, or arbitrary temporary folders through this feature.
-
-### Old downloads and screenshots
-
-Storage → Cleanup lists items at the top of Downloads, plus screenshots and screen recordings on the Desktop or
-in the custom screenshot folder, that were not added, changed or opened for 3 months, 6 months or 1 year.
-A folder counts only when nothing inside changed; folders too large to read fully are left out. Apps and
-unfinished downloads are skipped. Move to Trash rechecks each item and skips anything open; Undo puts them back.
-Keep hides an item from later cleanups. Space returns when you empty the Trash.
+or app databases through this feature.
 
 ### Browse
 
@@ -170,15 +209,14 @@ and BlitzClean never kills apps or deletes files on its own.
 
 ## Removal and process rules
 
-Personal files and folders go to the Trash after an inline review and a fresh identity check.
-You can still recover them, and the space is freed when you empty the Trash in Finder.
-BlitzClean never empties the Trash for you.
+Storage → Clean deletes or moves to the Trash what you selected, after a confirmation that names each of your files.
+Every item gets a fresh identity check first. Items in the Trash stay recoverable until the Trash is emptied.
 
 Overview's Clean action permanently deletes the eligible known caches shown in its estimate.
 Storage's cache and developer cleanup permanently delete rebuildable data after individual selection and review.
 Old diagnostic reports are also permanently removable after individual selection and review; they cannot be recovered.
 Running tools, open files, recent changes, protected paths, or an incomplete check block the removal.
-Scans never select anything automatically.
+Scans select only items marked safe to delete, never your own files.
 
 A folder's size is an estimate of the space you get back. APFS shared blocks and files written in the
 meantime change the real result.

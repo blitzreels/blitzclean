@@ -7,7 +7,7 @@ extension BlitzStatusTone {
     switch self {
     case .warning, .critical: color
     case .good: BlitzUI.mint
-    case .working, .muted: Color.white.opacity(0.62)
+    case .working, .muted: BlitzUI.secondaryText
     }
   }
 }
@@ -24,7 +24,7 @@ struct BlitzRingGauge<Center: View>: View {
   var body: some View {
     let color = tone.meterColor
     ZStack {
-      Circle().stroke(Color.white.opacity(0.07), lineWidth: lineWidth)
+      Circle().stroke(BlitzUI.separator, lineWidth: lineWidth)
       Circle().trim(from: 0, to: shown)
         .stroke(
           AngularGradient(
@@ -59,7 +59,7 @@ struct BlitzMeter: View {
     let color = tone.meterColor
     GeometryReader { geometry in
       ZStack(alignment: .leading) {
-        Capsule().fill(Color.white.opacity(0.07))
+        Capsule().fill(BlitzUI.separator)
         Capsule()
           .fill(
             LinearGradient(
@@ -85,7 +85,7 @@ struct BlitzProgressBar: View {
     GeometryReader { geometry in
       let width = geometry.size.width
       ZStack(alignment: .leading) {
-        Capsule().fill(Color.white.opacity(0.07))
+        Capsule().fill(BlitzUI.separator)
         if let fraction {
           Capsule()
             .fill(

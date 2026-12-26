@@ -147,7 +147,7 @@ struct DashboardAuditTests {
       pressure: .init(
         risk: .critical, limit: .memory, title: "Memory under pressure", detail: "",
         action: "Review memory", date: .now),
-      detachedCount: 2, detachedBytes: 4_000_000_000, recoveryCount: 1, personalFiles: .none)
+      detachedCount: 2, detachedBytes: 4_000_000_000, recoveryCount: 1, personalBytes: 0)
     #expect(urgent.recommendations.prefix(3).map(\.id) == ["pressure", "recovery", "caches"])
     #expect(urgent.recommendations.filter { $0.action == .cleanCaches }.map(\.id) == ["caches"])
     #expect(urgent.recommendations.first { $0.id == "docker" }?.action == .cleanup(.docker))
@@ -160,7 +160,7 @@ struct DashboardAuditTests {
     let findings = AuditFindings(
       progress: AuditRenderFixture.complete, cleanup: empty, quickBytes: 0, canClean: false,
       pressure: .checking, detachedCount: 0, detachedBytes: 0, recoveryCount: 0,
-      personalFiles: .none)
+      personalBytes: 0)
     #expect(findings.recommendations.isEmpty)
     let completed = AuditRenderFixture.presentation(findings)
     #expect(completed.title == "Nothing worth cleaning right now")
@@ -265,7 +265,7 @@ struct DashboardAuditTests {
     .init(
       progress: input.progress, cleanup: input.summary, quickBytes: 8_200_000_000, canClean: true,
       pressure: .checking, detachedCount: 0, detachedBytes: 0, recoveryCount: 0,
-      personalFiles: .none)
+      personalBytes: 0)
   }
 }
 
@@ -322,7 +322,7 @@ enum AuditRenderFixture {
     let findings = AuditFindings(
       progress: progress, cleanup: input.summary, quickBytes: input.model.quickBytes,
       canClean: input.model.canClean, pressure: .checking, detachedCount: 0, detachedBytes: 0,
-      recoveryCount: 0, personalFiles: .none)
+      recoveryCount: 0, personalBytes: 0)
     return OverviewCleanCard(
       presentation: .init(
         progress: progress, recommendations: findings.recommendations,

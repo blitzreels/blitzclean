@@ -2,6 +2,8 @@ import Foundation
 
 /// What an Overview button does. The view performs it; building problems never touches a model.
 enum OverviewFix {
+  case clean
+  case openClean
   case freeDisk([DriveUnit])
   case closeIdle([ResourceConsumer])
   case stop(ResourceConsumer)
@@ -11,7 +13,6 @@ enum OverviewFix {
   case dismissRestart(RestartReport)
   case stopBuild(BuildBrakeEntry)
   case openDrive
-  case openCleanup(StorageCleanupFocus)
 }
 
 struct OverviewLink {
@@ -45,8 +46,7 @@ enum OverviewProblems {
     let units: [DriveUnit]
     /// iOS downloads macOS protects; named, never offered.
     let protectedRuntimePaths: Set<String>
-    let dependencyBytes: UInt64
-    let oldFileBytes: UInt64
+    let clean: CleanSummary
     let ramAvailable: UInt64
     let swapBytes: UInt64
     let memory: BlitzStatusTone
@@ -131,85 +131,52 @@ enum OverviewProblems {
     return tone == .muted ? .good : tone
   }
 
-  /// Rebuildable things deleted together with one confirmation: old listed simulators, caches and the Trash.
-  static func safeDiskUnits(_ input: Input) -> [DriveUnit] {
-    let runtimes = input.units.filter {
-      $0.removal == .simulatorRuntime && !input.protectedRuntimePaths.contains($0.paths.first ?? "")
-    }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
-    let trash = input.units.filter { $0.removal == .emptyTrash && $0.bytes >= 100_000_000 }
-    let cacheUnits = input.units.filter {
-      $0.group == .caches && $0.removal == .deleteContents && $0.bytes > 0
-    }
-    let caches = total(cacheUnits) >= 500_000_000 ? cacheUnits : []
-    return Array(runtimes.dropLast()) + caches + trash
+  static func oldSimulators(_ input: Input) -> [DriveUnit] {
+    input.units.filter {
+      $0.removal == .simulatorRuntime
+        && !input.protectedRuntimePaths.contains($0.paths.first ?? "")
+    }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }.dropLast()
   }
 
   private static func disk(_ input: Input) -> OverviewProblem? {
     let tone = diskTone(input)
-    let safe = safeDiskUnits(input)
-    let safeBytes = total(safe)
-    guard tone != .good || safeBytes >= 10_000_000_000 else { return nil }
-    let free = ByteText.compact(input.diskAvailable)
-    let protected = input.units.filter {
-      input.protectedRuntimePaths.contains($0.paths.first ?? "")
-    }
-    let protectedNote =
-      protected.isEmpty
-      ? ""
-      : " Old downloads of \(protected.map(\.title).joined(separator: " and ")) "
-        + "(\(ByteText.compact(total(protected)))) stay for now: macOS refused to remove them while "
-        + "the disk was nearly full. Delete them on Storage to try again."
-    var parts: [String] = []
-    let runtimes = safe.filter { $0.removal == .simulatorRuntime }
-    if !runtimes.isEmpty {
-      parts.append(
-        "Old iOS simulators (\(runtimes.map(\.title).joined(separator: ", "))) · "
-          + ByteText.compact(total(runtimes)))
-    }
-    let caches = safe.filter { $0.group == .caches }
-    if !caches.isEmpty {
-      parts.append("\(caches.count) cache folders · " + ByteText.compact(total(caches)))
-    }
-    if let trash = safe.first(where: { $0.removal == .emptyTrash }) {
-      parts.append("Trash · " + ByteText.compact(trash.bytes))
-    }
-    var more: [OverviewLink] = []
-    if input.dependencyBytes >= 1_000_000_000 {
-      more.append(
-        .init(
-          title: "Review unused node_modules · \(ByteText.compact(input.dependencyBytes))",
-          fix: .openCleanup(.projects)))
-    }
-    if input.oldFileBytes >= 500_000_000 {
-      more.append(
-        .init(
-          title: "Review old downloads · \(ByteText.compact(input.oldFileBytes))",
-          fix: .openCleanup(.oldFiles)))
-    }
+    let ready = input.clean.readyBytes
+    guard tone != .good || ready >= 10_000_000_000 else { return nil }
+    let free = "\(ByteText.compact(input.diskAvailable)) left."
     let title =
       switch tone {
       case .critical: "Your disk is almost full"
       case .warning: "Your disk is getting full"
       case .good, .working, .muted: "Free up disk space"
       }
-    guard !safe.isEmpty else {
+    let simulators = oldSimulators(input)
+    let more =
+      (simulators.isEmpty
+        ? []
+        : [
+          OverviewLink(
+            title: "Delete old iOS simulators · \(ByteText.compact(total(simulators)))",
+            fix: .freeDisk(simulators))
+        ]) + [OverviewLink(title: "See what fills the disk", fix: .openDrive)]
+    let personal =
+      input.clean.personalBytes >= 500_000_000
+      ? " Your downloads, videos, zips and large files hold "
+        + "\(ByteText.compact(input.clean.personalBytes)) you can pick from." : ""
+    guard ready >= 100_000_000 else {
       return OverviewProblem(
         id: "disk", symbol: "internaldrive", title: title,
-        detail: "\(free) left. Nothing can be deleted automatically, so look at what is largest."
-          + protectedNote,
-        urgency: urgency(tone), fixTitle: "See what fills the disk", fix: .openDrive,
-        includes: nil, more: more)
+        detail: free + (input.clean.isChecking ? " Checking what can go…" : personal),
+        urgency: urgency(tone), fixTitle: "Choose what to delete", fix: .openClean, includes: nil,
+        more: more)
     }
     return OverviewProblem(
       id: "disk", symbol: "internaldrive", title: title,
-      detail: "\(free) left. Deleting things apps rebuild by themselves frees up to "
-        + "\(ByteText.compact(safeBytes)). Your files are not touched." + protectedNote,
-      urgency: urgency(tone),
-      // Caches keep what apps have open or used recently, so their size is an upper bound.
-      fixTitle: caches.isEmpty
-        ? "Free \(ByteText.compact(safeBytes))" : "Free up to \(ByteText.compact(safeBytes))",
-      fix: .freeDisk(safe), includes: "Deletes: " + parts.joined(separator: "  ·  "),
-      more: more + [.init(title: "See what fills the disk", fix: .openDrive)])
+      detail: free + " Leftovers and copies nothing uses can be deleted now." + personal,
+      urgency: urgency(tone), fixTitle: "Free \(ByteText.compact(ready))", fix: .clean,
+      includes: "Deletes: "
+        + input.clean.ready.map { "\($0.category.title) · \(ByteText.compact($0.bytes))" }
+        .joined(separator: "  ·  "),
+      more: [.init(title: "Choose what goes", fix: .openClean)] + more)
   }
 
   private static func memory(_ input: Input) -> OverviewProblem? {

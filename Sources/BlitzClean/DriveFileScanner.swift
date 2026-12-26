@@ -6,10 +6,12 @@ struct StorageDrive: Identifiable, Equatable, Sendable {
   let name: String
   let internalDisk: Bool
   let browsable: Bool
+  let readOnly: Bool
   let available: UInt64
   let total: UInt64
   var volumeID: String? = nil
   var id: String { path }
+  var canBeCleaned: Bool { path == CleanModel.startup || !readOnly }
   var usedBytes: UInt64? {
     guard total > 0, available <= total else { return nil }
     return total - available
@@ -25,6 +27,7 @@ enum StorageDrives {
     let keys: Set<URLResourceKey> = [
       .volumeNameKey, .volumeIsInternalKey, .volumeIsLocalKey, .volumeIsBrowsableKey,
       .volumeAvailableCapacityKey, .volumeTotalCapacityKey, .volumeUUIDStringKey,
+      .volumeIsReadOnlyKey,
     ]
     return
       (FileManager.default.mountedVolumeURLs(
@@ -40,6 +43,7 @@ enum StorageDrives {
           path: url.path, name: values.volumeName ?? url.lastPathComponent,
           internalDisk: values.volumeIsInternal == true,
           browsable: values.volumeIsBrowsable != false,
+          readOnly: values.volumeIsReadOnly == true,
           available: UInt64(max(0, values.volumeAvailableCapacity ?? 0)),
           total: values.volumeAvailableCapacity == nil
             ? 0 : UInt64(max(0, values.volumeTotalCapacity ?? 0)), volumeID: values.volumeUUIDString

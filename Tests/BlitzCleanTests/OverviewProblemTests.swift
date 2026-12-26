@@ -59,13 +59,14 @@ struct OverviewBuilderTests {
     let memory: BlitzStatusTone
     let sessions: Int
     let frozen: Int
+    var clean = CleanSummary.none
   }
 
   private func input(_ fixture: InputFixture) -> OverviewProblems.Input {
     .init(
       diskAvailable: fixture.diskFree * Self.gigabyte, diskTotal: 500 * Self.gigabyte,
-      units: fixture.units, protectedRuntimePaths: fixture.protected, dependencyBytes: 0,
-      oldFileBytes: 0, ramAvailable: 4 * Self.gigabyte, swapBytes: 0, memory: fixture.memory,
+      units: fixture.units, protectedRuntimePaths: fixture.protected,
+      clean: fixture.clean, ramAvailable: 4 * Self.gigabyte, swapBytes: 0, memory: fixture.memory,
       idle: [], largest: nil, detachedAgents: [],
       agents: AgentBudget(
         sessions: fixture.sessions, memoryBytes: 0, room: 0, typicalBytes: 1, mix: []),
@@ -90,21 +91,51 @@ struct OverviewBuilderTests {
     ]
   }
 
-  @Test func fullDiskOffersOldListedSimulatorsAndCachesButNotProtectedOnes() throws {
-    let problems = OverviewProblems.make(
-      input(
-        .init(
-          diskFree: 10, units: simulators, protected: ["/fixture/18.4"], memory: .good,
-          sessions: 0, frozen: 0)))
-    let disk = try #require(problems.first)
-    #expect(disk.id == "disk")
-    #expect(disk.fixTitle == "Free up to 12 GB")
-    guard case .freeDisk(let units) = disk.fix else {
-      Issue.record("Expected a disk fix")
+  private var leftovers: CleanSummary {
+    .init(
+      ready: [
+        .init(category: .temporary, count: 70, bytes: 3 * Self.gigabyte),
+        .init(category: .unpacked, count: 1, bytes: 5 * Self.gigabyte),
+      ], personalBytes: 20 * Self.gigabyte, isChecking: false)
+  }
+
+  @Test func fullDiskFreesWhatWasMeasuredAndPointsToPersonalFiles() throws {
+    let disk = try #require(
+      OverviewProblems.make(
+        input(
+          .init(
+            diskFree: 10, units: simulators, protected: ["/fixture/18.4"], memory: .good,
+            sessions: 0, frozen: 0, clean: leftovers))
+      ).first)
+    #expect(disk.fixTitle == "Free 8 GB")
+    guard case .clean = disk.fix else {
+      Issue.record("Expected the clean fix")
       return
     }
-    #expect(units.map(\.id) == ["18.6", "npm"])
-    #expect(disk.detail.contains("Old downloads of iOS 18.4"))
+    #expect(disk.includes?.contains("Zips you already unpacked · 5 GB") == true)
+    #expect(disk.detail.contains("20 GB you can pick from"))
+    let simulatorLink = disk.more.first { $0.title.contains("iOS simulators") }
+    guard case .freeDisk(let units) = simulatorLink?.fix else {
+      Issue.record("Expected a simulator link")
+      return
+    }
+    #expect(units.map(\.id) == ["18.6"])
+  }
+
+  @Test func fullDiskWithNothingSafeOpensTheListToChooseFrom() throws {
+    let summary = CleanSummary(ready: [], personalBytes: 9 * Self.gigabyte, isChecking: false)
+    let disk = try #require(
+      OverviewProblems.make(
+        input(
+          .init(
+            diskFree: 10, units: [], protected: [], memory: .good, sessions: 0, frozen: 0,
+            clean: summary))
+      ).first)
+    #expect(disk.fixTitle == "Choose what to delete")
+    guard case .openClean = disk.fix else {
+      Issue.record("Expected the Clean page")
+      return
+    }
   }
 
   @Test func healthyDiskWithLittleToFreeShowsNothing() {

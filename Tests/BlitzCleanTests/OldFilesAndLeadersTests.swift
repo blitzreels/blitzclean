@@ -3,7 +3,7 @@ import Testing
 
 @testable import BlitzClean
 
-struct OldFilesTests {
+struct PersonalTrashTests {
   private struct Fixture {
     let root: URL
     var downloads: URL { root.appendingPathComponent("Downloads") }
@@ -30,67 +30,6 @@ struct OldFilesTests {
     try FileManager.default.setAttributes([.modificationDate: modified], ofItemAtPath: url.path)
   }
 
-  private func request(_ fixture: Fixture, limit: Int = 100) -> OldFileScanRequest {
-    OldFileScanRequest(
-      downloads: fixture.downloads.path, screenshotFolders: [fixture.desktop.path],
-      cutoff: OldFileAge.sixMonths.cutoff(from: now), folderEntryLimit: limit,
-      eligible: { _ in true },
-      usageDates: { url in
-        [
-          (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?
-            .contentModificationDate
-        ].compactMap { $0 }
-      })
-  }
-
-  @Test func findsOldDownloadsAndScreenshotsButKeepsRecentWork() throws {
-    let fixture = try fixture()
-    defer { try? FileManager.default.removeItem(at: fixture.root) }
-    try write(fixture.downloads.appendingPathComponent("invoice.pdf"), modified: old)
-    try write(fixture.downloads.appendingPathComponent("fresh.zip"), modified: now)
-    try write(fixture.downloads.appendingPathComponent("movie.mp4.crdownload"), modified: old)
-    let project = fixture.downloads.appendingPathComponent("unzipped")
-    try write(project.appendingPathComponent("a.txt"), modified: old)
-    try write(project.appendingPathComponent("nested/b.txt"), modified: now)
-    let stale = fixture.downloads.appendingPathComponent("stale-folder")
-    try write(stale.appendingPathComponent("c.txt"), modified: old)
-    try write(stale.appendingPathComponent("nested/d.txt"), modified: old)
-    for folder in [stale.appendingPathComponent("nested"), stale] {
-      try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: folder.path)
-    }
-    try write(
-      fixture.desktop.appendingPathComponent("Screenshot 2025-01-02 at 10.00.00.png"), modified: old
-    )
-    try write(fixture.desktop.appendingPathComponent("Contract.png"), modified: old)
-
-    let result = OldFileScanner.scan(request(fixture))
-    let names = Set(result.items.map(\.name))
-    #expect(names == ["invoice.pdf", "stale-folder", "Screenshot 2025-01-02 at 10.00.00.png"])
-    #expect(result.items.first { $0.name == "stale-folder" }?.isFolder == true)
-    #expect(result.items.first { $0.name == "stale-folder" }!.bytes >= 16_384)
-    #expect(result.items.first { $0.name.hasPrefix("Screenshot") }?.source == .screenshots)
-  }
-
-  @Test func leavesOutFoldersItCannotReadCompletely() throws {
-    let fixture = try fixture()
-    defer { try? FileManager.default.removeItem(at: fixture.root) }
-    let folder = fixture.downloads.appendingPathComponent("huge")
-    for index in 0..<5 {
-      try write(folder.appendingPathComponent("\(index).bin"), modified: old)
-    }
-    try FileManager.default.setAttributes([.modificationDate: old], ofItemAtPath: folder.path)
-    let result = OldFileScanner.scan(request(fixture, limit: 3))
-    #expect(result.items.isEmpty)
-    #expect(result.unmeasured == 1)
-  }
-
-  @Test func screenshotNamesNeedAMediaExtension() {
-    #expect(OldFileScanner.isScreenshot("Screenshot 2026-01-01 at 09.41.00.png"))
-    #expect(OldFileScanner.isScreenshot("Screen Recording 2026-01-01 at 09.41.00.mov"))
-    #expect(!OldFileScanner.isScreenshot("Screenshot notes.txt"))
-    #expect(!OldFileScanner.isScreenshot("Holiday.png"))
-  }
-
   @Test func undoPutsTrashedItemsBackWithoutOverwriting() throws {
     let fixture = try fixture()
     defer { try? FileManager.default.removeItem(at: fixture.root) }
@@ -110,21 +49,18 @@ struct OldFilesTests {
     #expect(FileManager.default.fileExists(atPath: trash.appendingPathComponent("b.pdf").path))
   }
 
-  @Test func overviewOffersOldFilesAsAReviewedFinding() {
+  @Test func checkupOffersPersonalFilesForReviewOnly() {
     var progress = AuditProgress()
     progress.begin(at: now)
-    progress.finish(.init(check: .oldFiles, warnings: [], date: now))
+    progress.finish(.init(check: .files, warnings: [], date: now))
     let findings = AuditFindings(
       progress: progress,
       cleanup: .init(
         .init(items: [], dockerBytes: 0, hasSkippedLocations: false, dockerUnavailable: false)),
       quickBytes: 0, canClean: false, pressure: .checking, detachedCount: 0, detachedBytes: 0,
-      recoveryCount: 0,
-      personalFiles: .init(
-        oldCount: 12, oldBytes: 3_000_000_000, oldAge: "6 months", largeCount: 2,
-        largeBytes: 900_000_000))
-    let finding = findings.recommendations.first { $0.id == "old-files" }
-    #expect(finding?.action == .cleanup(.oldFiles))
+      recoveryCount: 0, personalBytes: 3_000_000_000)
+    let finding = findings.recommendations.first { $0.id == "files" }
+    #expect(finding?.action == .clean)
     #expect(finding?.reward == 3_000_000_000)
   }
 }
@@ -230,43 +166,6 @@ struct ResourceLeaderTests {
     let json = Data(#"[{"date":800000000,"cpu":0.2,"memory":0.4}]"#.utf8)
     let samples = try JSONDecoder().decode([ResourceSample].self, from: json)
     #expect(samples.first?.cpuLead == nil)
-  }
-}
-
-struct LargeFileTests {
-  @Test func findsBigMediaAndFoldersWithoutCountingNestedFilesTwice() throws {
-    let root = FileManager.default.temporaryDirectory.resolvingSymlinksInPath()
-      .appendingPathComponent("large-files-\(UUID())")
-    defer { try? FileManager.default.removeItem(at: root) }
-    let downloads = root.appendingPathComponent("Downloads")
-    let movies = root.appendingPathComponent("Movies")
-    let project = downloads.appendingPathComponent("repo")
-    for folder in [downloads.appendingPathComponent("shoot"), movies, project] {
-      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    }
-    try FileManager.default.createDirectory(
-      at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
-    let big = Data(repeating: 7, count: 300_000)
-    try big.write(to: movies.appendingPathComponent("clip.mov"))
-    try big.write(to: downloads.appendingPathComponent("photo.jpg"))
-    try big.write(to: downloads.appendingPathComponent("shoot/a.mov"))
-    try big.write(to: downloads.appendingPathComponent("shoot/b.mov"))
-    try big.write(to: project.appendingPathComponent("asset.mov"))
-    try Data(repeating: 1, count: 1_000).write(to: downloads.appendingPathComponent("small.png"))
-    let result = LargeFileScanner.scan(
-      .init(
-        fileRoots: [downloads.path, movies.path], folderRoots: [downloads.path],
-        minimumFileBytes: 200_000, minimumFolderBytes: 500_000, folderEntryLimit: 100,
-        eligible: { _ in true }))
-    let kinds = Dictionary(uniqueKeysWithValues: result.items.map { ($0.name, $0.kind) })
-    #expect(kinds["shoot"] == .folders)
-    #expect(kinds["clip.mov"] == .videos)
-    #expect(kinds["photo.jpg"] == .images)
-    #expect(kinds["a.mov"] == nil)
-    #expect(kinds["repo"] == nil)
-    #expect(kinds["asset.mov"] == nil)
-    #expect(kinds["small.png"] == nil)
-    #expect(result.items.first?.name == "shoot")
   }
 }
 
