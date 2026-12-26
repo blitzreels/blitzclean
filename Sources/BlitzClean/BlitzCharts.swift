@@ -114,7 +114,10 @@ struct BlitzProgressBar: View {
     }
     .frame(height: height)
     .onAppear {
-      withAnimation(.easeInOut(duration: 1.3).repeatForever(autoreverses: false)) { phase = 1.05 }
+      var loop = Transaction(
+        animation: .easeInOut(duration: 1.3).repeatForever(autoreverses: false))
+      loop.showsOngoingWork = true
+      withTransaction(loop) { phase = 1.05 }
     }
     .accessibilityElement()
     .accessibilityLabel("Progress")
