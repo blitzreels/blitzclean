@@ -80,7 +80,7 @@ struct CleanScanner: Sendable {
     let bytes: UInt64
     let newest: Date
     let lastUsed: Date
-    var backing: [String] = []
+    var backing: [ReviewFile] = []
     let preselected: Bool
     var needsOwnChoice = false
     var held: String?
@@ -209,7 +209,7 @@ struct CleanScanner: Sendable {
 
   private struct Classification {
     let download: Download
-    let original: String?
+    let original: ReviewFile?
   }
 
   private func classify(_ input: Classification) -> CleanItem? {
@@ -218,7 +218,7 @@ struct CleanScanner: Sendable {
     let ext = (path as NSString).pathExtension.lowercased()
     var category = CleanCategory.downloads
     var note = location(path)
-    var backing: [String] = []
+    var backing: [ReviewFile] = []
     var preselected = false
     if !download.entry.isFolder {
       if Self.unfinished.contains(ext) {
@@ -226,16 +226,16 @@ struct CleanScanner: Sendable {
         (category, note, preselected) = (.temporary, "Unfinished download", true)
       } else if let original = input.original {
         category = .duplicates
-        note = "Same as \((original as NSString).abbreviatingWithTildeInPath)"
+        note = "Same as \((original.path as NSString).abbreviatingWithTildeInPath)"
         backing = [original]
         preselected = age(download.lastUsed) >= 3_600
       } else if Self.installers.contains(ext), CleanContentChecks.isDownloaded(path) {
         category = .installers
         preselected = age(download.lastUsed) >= 86_400
-      } else if ext == "zip", let contents = checks.unpacked(path) {
+      } else if ext == "zip", let unpacked = checks.unpacked(path) {
         category = .unpacked
-        note = Self.unpackedNote(.init(zip: path, contents: contents))
-        backing = contents
+        note = unpacked.note
+        backing = unpacked.files
         preselected = age(download.lastUsed) >= 3_600
       } else {
         switch ReviewFile.kind(path) {
@@ -251,22 +251,6 @@ struct CleanScanner: Sendable {
         note: note + cloudNote(path), bytes: download.content.bytes,
         newest: download.content.newest, lastUsed: download.lastUsed, backing: backing,
         preselected: preselected))
-  }
-
-  private struct Unpacked {
-    let zip: String
-    let contents: [String]
-  }
-
-  private static func unpackedNote(_ input: Unpacked) -> String {
-    let folder = ((input.contents.first ?? "") as NSString).deletingLastPathComponent
-    if folder != (input.zip as NSString).deletingLastPathComponent {
-      return "Unpacked in “\(PathName.last(folder))”"
-    }
-    guard input.contents.count == 1, let only = input.contents.first else {
-      return "Unpacked next to it"
-    }
-    return "Unpacked in “\(PathName.last(only))”"
   }
 
   private func cloudNote(_ path: String) -> String {

@@ -53,6 +53,8 @@ struct ReviewFile: Codable, Equatable, Identifiable, Sendable {
 
   var fileIdentity: FileIdentity { .init(device: device, inode: inode) }
 
+  var isUnchanged: Bool { currentVersion?.matchesIdentity(self) == true }
+
   var currentVersion: ReviewFile? {
     guard let current = Self.read(path), current.path == path else { return nil }
     return current

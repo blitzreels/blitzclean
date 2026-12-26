@@ -19,26 +19,26 @@ final class CleanContentChecks: @unchecked Sendable {
   ]
   private let lock = NSLock()
   private var digests: [Key: String] = [:]
-  private var unpackedZips: [Key: [String]] = [:]
+  private var unpackedZips: [Key: UnpackedArchive] = [:]
 
   static func isDownloaded(_ path: String) -> Bool {
     downloadMarks.contains { getxattr(path, $0, nil, 0, 0, XATTR_NOFOLLOW) > 0 }
   }
 
-  func unpacked(_ path: String) -> [String]? {
+  func unpacked(_ path: String) -> UnpackedArchive? {
     guard let key = key(path) else { return nil }
     if let known = lock.withLock({ unpackedZips[key] }),
-      known.allSatisfy({ access($0, F_OK) == 0 })
+      known.files.allSatisfy(\.isUnchanged)
     {
       return known
     }
-    let contents = UnpackedArchive.contents(
+    let found = UnpackedArchive.find(
       .init(path: path, deadline: .now.addingTimeInterval(Self.budget)))
-    if let contents { lock.withLock { unpackedZips[key] = contents } }
-    return contents
+    if let found { lock.withLock { unpackedZips[key] = found } }
+    return found
   }
 
-  func duplicates(_ request: DuplicateRequest) -> [String: String] {
+  func duplicates(_ request: DuplicateRequest) -> [String: ReviewFile] {
     let deadline = Date.now.addingTimeInterval(Self.budget)
     let top = Set(request.top)
     var bySize: [Int64: [ReviewFile]] = [:]
@@ -49,7 +49,7 @@ final class CleanContentChecks: @unchecked Sendable {
       else { continue }
       bySize[file.logicalBytes, default: []].append(file)
     }
-    var originals: [String: String] = [:]
+    var originals: [String: ReviewFile] = [:]
     for bucket in bySize.values where bucket.contains(where: { top.contains($0.path) }) {
       guard bucket.count > 1, !Task.isCancelled else { continue }
       var byDigest: [String: [ReviewFile]] = [:]
@@ -61,7 +61,7 @@ final class CleanContentChecks: @unchecked Sendable {
         guard let original = Self.original(.init(copies: copies, top: top)) else { continue }
         for copy in copies where copy.path != original.path && top.contains(copy.path) {
           guard copy.fileIdentity != original.fileIdentity else { continue }
-          originals[copy.path] = original.path
+          originals[copy.path] = original
         }
       }
     }

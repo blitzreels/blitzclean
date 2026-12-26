@@ -62,12 +62,13 @@ struct CleanFixture {
     let source: CleanSource
     var open = OpenPaths.none
     var images = MountedImages(volumes: [:])
+    var checks = CleanContentChecks()
   }
 
   func scan(_ request: Scan) -> [CleanItem] {
     let scanner = CleanScanner(
       scope: scope([request.source]), open: request.open, images: request.images,
-      checks: CleanContentChecks())
+      checks: request.checks)
     let found = FoundItems()
     scanner.scan(request.source) { if $0.finished { found.set($0.items) } }
     return found.items
@@ -110,13 +111,91 @@ struct CleanEngineTests {
       fixture.scan(.init(source: .downloads)).first { $0.name == "talks.zip" })
     #expect(zipped.category == .unpacked)
     #expect(zipped.preselected)
-    #expect(zipped.backing.files == [fixture.path("Downloads/talks")])
+    #expect(
+      Set(zipped.backing.files.map(\.path)) == [
+        fixture.path("Downloads/talks/a.bin"), fixture.path("Downloads/talks/b.bin"),
+      ])
 
     try fixture.write(.init(path: "Downloads/talks/b.bin", megabytes: 1, seed: 9, daysOld: 3))
     let changed = try #require(
       fixture.scan(.init(source: .downloads)).first { $0.name == "talks.zip" })
     #expect(changed.category == .archives)
     #expect(!changed.preselected)
+  }
+
+  @Test func zipStaysWhenItsUnpackedFileIsDeletedWithIt() throws {
+    let fixture = try CleanFixture()
+    defer { fixture.remove() }
+    let photo = try fixture.write(
+      .init(path: "Downloads/photo.mov", megabytes: 2, seed: 1, daysOld: 9))
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/bsdtar")
+    process.arguments = [
+      "--format", "zip", "--options", "zip:compression=store", "-cf", "photo.zip", "./photo.mov",
+    ]
+    process.currentDirectoryURL = URL(fileURLWithPath: fixture.path("Downloads"))
+    try process.run()
+    process.waitUntilExit()
+    let archive = fixture.path("Downloads/photo.zip")
+    try fixture.age(archive, days: 3)
+    #expect(ZipDirectory.entries(archive)?.map(\.name) == ["./photo.mov"])
+
+    let items = fixture.scan(.init(source: .downloads))
+    #expect(items.first { $0.path == archive }?.category == .unpacked)
+    let outcome = delete(items)
+    #expect(outcome.removed.map(\.path) == [photo])
+    #expect(outcome.kept.map(\.item.path) == [archive])
+    #expect(FileManager.default.fileExists(atPath: archive))
+  }
+
+  @Test func zipStaysWhenItsUnpackedFolderWasEmptied() throws {
+    let fixture = try CleanFixture()
+    defer { fixture.remove() }
+    try fixture.write(.init(path: "Downloads/talks/a.bin", megabytes: 2, seed: 1, daysOld: 3))
+    let second = try fixture.write(
+      .init(path: "Downloads/talks/b.bin", megabytes: 1, seed: 2, daysOld: 3))
+    try zip((fixture, "talks.zip", "talks"))
+    let checks = CleanContentChecks()
+    let zipped = try #require(
+      fixture.scan(.init(source: .downloads, checks: checks)).first { $0.name == "talks.zip" })
+    #expect(zipped.category == .unpacked)
+
+    try FileManager.default.removeItem(atPath: second)
+    #expect(delete([zipped]).removed.isEmpty)
+    #expect(FileManager.default.fileExists(atPath: zipped.path))
+    let rescanned = try #require(
+      fixture.scan(.init(source: .downloads, checks: checks)).first { $0.name == "talks.zip" })
+    #expect(rescanned.category == .archives)
+    #expect(!rescanned.preselected)
+  }
+
+  @Test func zipStaysWhenItsUnpackedCopyWasEdited() throws {
+    let fixture = try CleanFixture()
+    defer { fixture.remove() }
+    try fixture.write(.init(path: "Downloads/talks/a.bin", megabytes: 2, seed: 1, daysOld: 3))
+    try zip((fixture, "talks.zip", "talks"))
+    let checks = CleanContentChecks()
+    let zipped = try #require(
+      fixture.scan(.init(source: .downloads, checks: checks)).first { $0.name == "talks.zip" })
+    try fixture.write(.init(path: "Downloads/talks/a.bin", megabytes: 2, seed: 5, daysOld: 1))
+    #expect(delete([zipped]).removed.isEmpty)
+    let rescanned = try #require(
+      fixture.scan(.init(source: .downloads, checks: checks)).first { $0.name == "talks.zip" })
+    #expect(rescanned.category == .archives)
+  }
+
+  @Test func zipIsNotSafeWhenTheUnpackedNameDiffersOnlyByCase() throws {
+    let fixture = try CleanFixture()
+    defer { fixture.remove() }
+    let photo = try fixture.write(
+      .init(path: "Downloads/Photo.MOV", megabytes: 2, seed: 1, daysOld: 9))
+    try zip((fixture, "photo.zip", "Photo.MOV"))
+    try FileManager.default.moveItem(atPath: photo, toPath: fixture.path("Downloads/photo.mov"))
+    let archive = fixture.path("Downloads/photo.zip")
+    let outcome = delete(
+      fixture.scan(.init(source: .downloads)).filter { $0.path != archive || $0.preselected })
+    #expect(!outcome.removed.map(\.path).contains(archive))
+    #expect(FileManager.default.fileExists(atPath: archive))
   }
 
   @Test func nodeModulesAreDeletedOnlyWhenTheyCanBeReinstalled() throws {

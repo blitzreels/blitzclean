@@ -109,8 +109,8 @@ struct CleanRemover: Sendable {
         throw Refusal(reason: "Changed since the scan")
       }
     }
-    guard item.backing.files.allSatisfy({ access($0, F_OK) == 0 }) else {
-      throw Refusal(reason: "Its other copy is gone, so this one stays")
+    guard item.backing.isUnchanged else {
+      throw Refusal(reason: "Its other copy is gone or changed, so this one stays")
     }
   }
 

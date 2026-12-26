@@ -119,27 +119,37 @@ extension String {
   }
 }
 
-enum UnpackedArchive {
+struct UnpackedArchive: Sendable {
   struct Request {
     let path: String
     let deadline: Date
   }
 
-  static func contents(_ request: Request) -> [String]? {
+  let files: [ReviewFile]
+  let note: String
+
+  static func find(_ request: Request) -> Self? {
     guard let listed = ZipDirectory.entries(request.path) else { return nil }
-    let files = listed.filter { !$0.name.hasSuffix("/") && !isMetadata($0.name) }
-    guard !files.isEmpty, files.allSatisfy({ isPlain($0.name) }) else { return nil }
+    let entries = listed.filter { !$0.name.hasSuffix("/") && !isMetadata($0.name) }
+    let members = entries.compactMap(Member.init)
+    guard !members.isEmpty, members.count == entries.count else { return nil }
     let parent = (request.path as NSString).deletingLastPathComponent
     let stem = (PathName.last(request.path) as NSString).deletingPathExtension
     for base in [parent, parent + "/" + stem] {
-      guard files.allSatisfy({ matchesSize(.init(entry: $0, base: base)) }) else { continue }
+      let files = members.compactMap { file(.init(member: $0, base: base)) }
+      guard files.count == members.count else { continue }
       guard
-        files.allSatisfy({
-          checksum(.init(path: base + "/" + $0.name, deadline: request.deadline)) == $0.checksum
+        zip(files, members).allSatisfy({ file, member in
+          checksum(.init(path: file.path, deadline: request.deadline)) == member.checksum
+            && file.isUnchanged
         })
       else { return nil }
-      let tops = Set(files.compactMap { $0.name.split(separator: "/").first.map(String.init) })
-      return tops.sorted().map { base + "/" + $0 }
+      let tops = Set(members.map(\.top))
+      if base == parent, tops.count > 1 {
+        return .init(files: files, note: "Unpacked next to it")
+      }
+      let folder = base == parent ? members[0].top : stem
+      return .init(files: files, note: "Unpacked in “\(folder)”")
     }
     return nil
   }
@@ -149,19 +159,37 @@ enum UnpackedArchive {
       || PathName.last(name).hasPrefix("._")
   }
 
-  private static func isPlain(_ name: String) -> Bool {
-    !name.hasPrefix("/") && !name.split(separator: "/").contains("..")
+  /// A zip entry with its path written the way it is on disk. Entries such as "./photo.jpg" name the same file as
+  /// "photo.jpg"; entries that could point outside the folder make the whole zip unusable as proof.
+  private struct Member {
+    let path: String
+    let top: String
+    let bytes: UInt64
+    let checksum: UInt32
+
+    init?(_ entry: ZipDirectory.Entry) {
+      let parts = entry.name.split(separator: "/").filter { $0 != "." }
+      guard !entry.name.hasPrefix("/"), !entry.name.contains("\0"), !parts.contains(".."),
+        let first = parts.first
+      else { return nil }
+      path = parts.joined(separator: "/")
+      top = String(first)
+      bytes = entry.bytes
+      checksum = entry.checksum
+    }
   }
 
   private struct Placement {
-    let entry: ZipDirectory.Entry
+    let member: Member
     let base: String
   }
 
-  private static func matchesSize(_ placement: Placement) -> Bool {
-    var info = stat()
-    return lstat(placement.base + "/" + placement.entry.name, &info) == 0
-      && info.st_mode & S_IFMT == S_IFREG && UInt64(max(0, info.st_size)) == placement.entry.bytes
+  private static func file(_ placement: Placement) -> ReviewFile? {
+    let path = placement.base + "/" + placement.member.path
+    guard let file = ReviewFile.read(path), file.path == path,
+      UInt64(max(0, file.logicalBytes)) == placement.member.bytes
+    else { return nil }
+    return file
   }
 
   static func checksum(_ request: Request) -> UInt32? {

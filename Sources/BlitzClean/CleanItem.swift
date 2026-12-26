@@ -82,14 +82,14 @@ enum CleanCategory: String, CaseIterable, Codable, Sendable {
 struct CleanBacking: Equatable, Sendable {
   static let none = Self([])
 
-  let files: [String]
+  let files: [ReviewFile]
   private let tree: Set<String>
 
-  init(_ files: [String]) {
+  init(_ files: [ReviewFile]) {
     self.files = files
     var tree: Set<String> = []
     for file in files {
-      var path = file[...]
+      var path = file.path[...]
       while path.count > 1, tree.insert(String(path)).inserted {
         guard let slash = path.lastIndex(of: "/") else { break }
         path = path[..<slash]
@@ -97,6 +97,8 @@ struct CleanBacking: Equatable, Sendable {
     }
     self.tree = tree
   }
+
+  var isUnchanged: Bool { files.allSatisfy(\.isUnchanged) }
 
   func uses(_ path: String) -> Bool { tree.contains(path) }
 }
